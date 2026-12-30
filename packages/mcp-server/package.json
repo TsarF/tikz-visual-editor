@@ -1,0 +1,18 @@
+{
+  "name": "@tikz-studio/mcp-server",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "bin": {
+    "tikz-studio-mcp": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.6.1",
+    "@tikz-studio/node-services": "0.1.0",
+    "@tikz-studio/tikz-core": "0.1.0",
+    "zod": "^3.24.2"
+  }
+}

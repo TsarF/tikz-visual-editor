@@ -1,0 +1,33 @@
+{
+  "id": "minicircuits-gali-39-plus",
+  "name": "Mini-Circuits GALI-39+ InGaP HBT MMIC Amp",
+  "manufacturer": "Mini-Circuits",
+  "partNumber": "GALI-39+",
+  "category": "amp",
+  "description": "Wideband DC-7 GHz Darlington InGaP HBT MMIC amplifier (SOT-89, 35 mA @ Vd=3.5 V).",
+  "datasheetUrl": "https://www.minicircuits.com/pdfs/GALI-39+.pdf",
+  "frequencyRangeHz": [10e6, 7.0e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 16.5,
+      "nfDb": 2.9,
+      "p1dbOutDbm": 10.5,
+      "psatDbm": 12.5,
+      "oip3Dbm": 22.5,
+      "oip2Dbm": 36.0,
+      "amPmDegPerDb": 1.5,
+      "s11Db": -15.0,
+      "s22Db": -19.0,
+      "s12Db": -22.0,
+      "rappP": 3.0,
+      "delayS": 45e-12
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (Mini-Circuits GALI-39+ datasheet)",
+    "verified": true,
+    "notes": "Mini-Circuits GALI-39+ at 5.8 GHz, Vd=3.5 V, Icc=35 mA (43.2 Ohm Rbias from +5 V, 6.8 nH bias choke). At 4.5 GHz (U9 LO driver), gain is ~17.3 dB and P1dB ~11.5 dBm."
+  }
+}

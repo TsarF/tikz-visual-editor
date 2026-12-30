@@ -1,0 +1,23 @@
+{
+  "id": "lpf-6p5ghz-cheby5",
+  "name": "6.5 GHz 5th-Order Chebyshev LPF",
+  "manufacturer": "Generic",
+  "partNumber": "LPF-6P5G-C5",
+  "category": "filter",
+  "description": "TX harmonic cleanup low-pass filter after 5 GHz PA.",
+  "frequencyRangeHz": [0, 20e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "lowpass",
+      "topology": "chebyshev1",
+      "order": 5,
+      "cutoffHz": 6.5e9,
+      "rippleDb": 0.5,
+      "insertionLossDb": 0.9,
+      "returnLossDb": 16.0
+    }
+  },
+  "provenance": { "source": "Analytical Chebyshev Type-I filter", "verified": true }
+}

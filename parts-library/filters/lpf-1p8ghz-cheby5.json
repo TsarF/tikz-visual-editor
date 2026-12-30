@@ -1,0 +1,23 @@
+{
+  "id": "lpf-1p8ghz-cheby5",
+  "name": "1.8 GHz 5th-Order Chebyshev LPF",
+  "manufacturer": "Generic",
+  "partNumber": "LPF-1P8G-C5",
+  "category": "filter",
+  "description": "Anti-harmonic low-pass filter for 1–1.5 GHz FMCW chirp source.",
+  "frequencyRangeHz": [0, 8e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "lowpass",
+      "topology": "chebyshev1",
+      "order": 5,
+      "cutoffHz": 1.8e9,
+      "rippleDb": 0.5,
+      "insertionLossDb": 0.8,
+      "returnLossDb": 16.0
+    }
+  },
+  "provenance": { "source": "Analytical Chebyshev Type-I filter", "verified": true }
+}

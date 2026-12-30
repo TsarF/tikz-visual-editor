@@ -1,0 +1,15 @@
+{
+  "id": "atten-3db-fixed",
+  "name": "3 dB Fixed Attenuator",
+  "manufacturer": "Generic",
+  "partNumber": "ATT-3DB",
+  "category": "attenuator",
+  "description": "Broadband 50 Ω 3 dB resistive pad.",
+  "frequencyRangeHz": [0, 20e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "attenuator",
+    "params": { "attenuationDb": 3.0, "returnLossDb": 24.0 }
+  },
+  "provenance": { "source": "Ideal matched attenuator", "verified": true }
+}

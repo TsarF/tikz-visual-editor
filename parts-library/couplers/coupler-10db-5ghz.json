@@ -1,0 +1,20 @@
+{
+  "id": "coupler-10db-5ghz",
+  "name": "10 dB 5 GHz Directional Coupler",
+  "manufacturer": "Generic",
+  "partNumber": "CPL-10-5G",
+  "category": "coupler",
+  "description": "4-port directional coupler tapping TX output to RX LO path.",
+  "frequencyRangeHz": [4.0e9, 7.0e9],
+  "ports": ["in", "thru", "cpl", "iso"],
+  "model": {
+    "kind": "coupler",
+    "params": {
+      "couplingDb": 10.0,
+      "insertionLossDb": 0.6,
+      "directivityDb": 22.0,
+      "returnLossDb": 18.0
+    }
+  },
+  "provenance": { "source": "Starter passive coupler model", "verified": true }
+}

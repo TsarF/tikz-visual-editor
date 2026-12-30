@@ -1,0 +1,33 @@
+{
+  "id": "adi-lt6200-if-preamp",
+  "name": "ADI LT6200 Ultra-Low-Noise IF Preamp (+33.6 dB)",
+  "manufacturer": "Analog Devices",
+  "partNumber": "LT6200CS6#TRMPBF",
+  "category": "amp",
+  "description": "Ultra-low-noise (0.95 nV/rtHz) RRIO non-inverting IF preamp configured for +33.63 dB gain (R62=1.27k, R61=27 Ohm).",
+  "datasheetUrl": "https://www.analog.com/media/en/technical-documentation/data-sheets/620012fb.pdf",
+  "frequencyRangeHz": [270, 5.7e6],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 33.63,
+      "nfDb": 9.4,
+      "p1dbOutDbm": 14.0,
+      "psatDbm": 16.0,
+      "oip3Dbm": 28.0,
+      "oip2Dbm": 45.0,
+      "amPmDegPerDb": 0.2,
+      "s11Db": -26.0,
+      "s22Db": -20.0,
+      "s12Db": -60.0,
+      "rappP": 3.0,
+      "delayS": 30e-9
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth schematic (U29 LT6200CS6)",
+    "verified": true,
+    "notes": "ADI LT6200CS6 (0.95 nV/rtHz) non-inverting IF preamp: R62=1.27 kOhm, R61=27 Ohm (+33.63 dB), C138=22 uF (268 Hz HPF), C139=22 pF (5.7 MHz pole), broadband 49.9 Ohm R24 IF termination (9.4 dB effective 50-Ohm NF incl. termination & R61 noise)."
+  }
+}

@@ -1,0 +1,223 @@
+\begin{tikzpicture}[
+  >=Latex,
+  rfpllvco/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.45cm, align=center},
+  rflpf/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.2cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (wTEdgeL) at ($(\ln.south west)!0.76!(\ln.north west)$)
+    coordinate (wTEdgeR) at ($(\ln.south east)!0.76!(\ln.north east)$)
+    coordinate (wTL) at ($(wTEdgeL)!0.12!(wTEdgeR)$)
+    coordinate (wTR) at ($(wTEdgeL)!0.88!(wTEdgeR)$)
+    coordinate (wTM) at ($(wTL)!0.5!(wTR)$)
+    coordinate (wTUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wTL) edge[thick, to path={.. controls ($(wTL)!0.5!(wTM) + (wTUp)$) .. (wTM) .. controls ($(wTM)!0.5!(wTR) - (wTUp)$) .. (wTR)}] ()
+    coordinate (wTSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wTSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wTM) - (wTSX) - (wTSY)$) edge[semithick] ($(wTM) + (wTSX) + (wTSY)$)
+      coordinate (wMEdgeL) at ($(\ln.south west)!0.5!(\ln.north west)$)
+    coordinate (wMEdgeR) at ($(\ln.south east)!0.5!(\ln.north east)$)
+    coordinate (wML) at ($(wMEdgeL)!0.12!(wMEdgeR)$)
+    coordinate (wMR) at ($(wMEdgeL)!0.88!(wMEdgeR)$)
+    coordinate (wMM) at ($(wML)!0.5!(wMR)$)
+    coordinate (wMUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wML) edge[thick, to path={.. controls ($(wML)!0.5!(wMM) + (wMUp)$) .. (wMM) .. controls ($(wMM)!0.5!(wMR) - (wMUp)$) .. (wMR)}] ()
+    coordinate (wMSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wMSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wMM) - (wMSX) - (wMSY)$) edge[semithick] ($(wMM) + (wMSX) + (wMSY)$)
+      coordinate (wBEdgeL) at ($(\ln.south west)!0.24!(\ln.north west)$)
+    coordinate (wBEdgeR) at ($(\ln.south east)!0.24!(\ln.north east)$)
+    coordinate (wBL) at ($(wBEdgeL)!0.12!(wBEdgeR)$)
+    coordinate (wBR) at ($(wBEdgeL)!0.88!(wBEdgeR)$)
+    coordinate (wBM) at ($(wBL)!0.5!(wBR)$)
+    coordinate (wBUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wBL) edge[thick, to path={.. controls ($(wBL)!0.5!(wBM) + (wBUp)$) .. (wBM) .. controls ($(wBM)!0.5!(wBR) - (wBUp)$) .. (wBR)}] ()
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfsplitter/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.2cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (spIn) at (\ln.west)
+      coordinate (spMid) at ($(\ln.west)!0.42!(\ln.east)$)
+      coordinate (spT) at ($(\ln.east)!0.5!(\ln.north east)$)
+      coordinate (spB) at ($(\ln.east)!0.5!(\ln.south east)$)
+      (spIn) edge[thick] (spMid)
+      (spMid) edge[thick] (spT)
+      (spMid) edge[thick] (spB)
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rblock/.style={draw, rectangle, rounded corners=4pt, thick, minimum height=1.0cm, minimum width=1.6cm, align=center},
+  rfmixer/.style={draw, circle, thick, minimum size=0.8cm, inner sep=0pt, path picture={
+      \draw[thick] (path picture bounding box.south west) -- (path picture bounding box.north east);
+      \draw[thick] (path picture bounding box.north west) -- (path picture bounding box.south east);
+    }},
+  rffixedatten/.style={draw, rectangle, thick, minimum height=0.95cm, minimum width=1.15cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (atL) at ($(\ln.west)!0.10!(\ln.east)$)
+      coordinate (atR) at ($(\ln.west)!0.90!(\ln.east)$)
+      coordinate (atUp) at ($(\ln.center)!0.36!(\ln.north) - (\ln.center)$)
+      (atL) edge[thick, to path={-- ($(atL)!0.18!(atR)$) -- ($(atL)!0.28!(atR) + (atUp)$) -- ($(atL)!0.42!(atR) - (atUp)$) -- ($(atL)!0.58!(atR) + (atUp)$) -- ($(atL)!0.72!(atR) - (atUp)$) -- ($(atL)!0.82!(atR)$) -- (atR)}] ()
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfamp/.style={draw, isosceles triangle, isosceles triangle apex angle=60, shape border rotate=0, thick, minimum height=1.0cm, minimum width=1.05cm, inner sep=1.5pt, align=center},
+  rfbpf/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.2cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (wTEdgeL) at ($(\ln.south west)!0.76!(\ln.north west)$)
+    coordinate (wTEdgeR) at ($(\ln.south east)!0.76!(\ln.north east)$)
+    coordinate (wTL) at ($(wTEdgeL)!0.12!(wTEdgeR)$)
+    coordinate (wTR) at ($(wTEdgeL)!0.88!(wTEdgeR)$)
+    coordinate (wTM) at ($(wTL)!0.5!(wTR)$)
+    coordinate (wTUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wTL) edge[thick, to path={.. controls ($(wTL)!0.5!(wTM) + (wTUp)$) .. (wTM) .. controls ($(wTM)!0.5!(wTR) - (wTUp)$) .. (wTR)}] ()
+    coordinate (wTSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wTSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wTM) - (wTSX) - (wTSY)$) edge[semithick] ($(wTM) + (wTSX) + (wTSY)$)
+      coordinate (wMEdgeL) at ($(\ln.south west)!0.5!(\ln.north west)$)
+    coordinate (wMEdgeR) at ($(\ln.south east)!0.5!(\ln.north east)$)
+    coordinate (wML) at ($(wMEdgeL)!0.12!(wMEdgeR)$)
+    coordinate (wMR) at ($(wMEdgeL)!0.88!(wMEdgeR)$)
+    coordinate (wMM) at ($(wML)!0.5!(wMR)$)
+    coordinate (wMUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wML) edge[thick, to path={.. controls ($(wML)!0.5!(wMM) + (wMUp)$) .. (wMM) .. controls ($(wMM)!0.5!(wMR) - (wMUp)$) .. (wMR)}] ()
+      coordinate (wBEdgeL) at ($(\ln.south west)!0.24!(\ln.north west)$)
+    coordinate (wBEdgeR) at ($(\ln.south east)!0.24!(\ln.north east)$)
+    coordinate (wBL) at ($(wBEdgeL)!0.12!(wBEdgeR)$)
+    coordinate (wBR) at ($(wBEdgeL)!0.88!(wBEdgeR)$)
+    coordinate (wBM) at ($(wBL)!0.5!(wBR)$)
+    coordinate (wBUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wBL) edge[thick, to path={.. controls ($(wBL)!0.5!(wBM) + (wBUp)$) .. (wBM) .. controls ($(wBM)!0.5!(wBR) - (wBUp)$) .. (wBR)}] ()
+    coordinate (wBSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wBSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wBM) - (wBSX) - (wBSY)$) edge[semithick] ($(wBM) + (wBSX) + (wBSY)$)
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfcoupler/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.4cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (cpTL) at ($(\ln.west)!0.5!(\ln.north west)$)
+      coordinate (cpTR) at ($(\ln.east)!0.5!(\ln.north east)$)
+      coordinate (cpBL) at ($(\ln.west)!0.5!(\ln.south west)$)
+      coordinate (cpBR) at ($(\ln.east)!0.5!(\ln.south east)$)
+      coordinate (cpM1) at ($(cpTL)!0.32!(cpTR)$)
+      coordinate (cpM2) at ($(cpBL)!0.68!(cpBR)$)
+      coordinate (cpM3) at ($(cpBL)!0.32!(cpBR)$)
+      coordinate (cpM4) at ($(cpTL)!0.68!(cpTR)$)
+      (cpTL) edge[thick] (cpTR)
+      (cpBL) edge[thick] (cpBR)
+      ($(cpM1)!0.12!(cpM2)$) edge[<->, thin, gray!80] ($(cpM2)!0.12!(cpM1)$)
+      ($(cpM3)!0.12!(cpM4)$) edge[<->, thin, gray!80] ($(cpM4)!0.12!(cpM3)$)
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfantenna/.style={rectangle, minimum height=1.15cm, minimum width=0.95cm, inner sep=0pt, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (aW) at (\ln.west)
+      coordinate (aBase) at ($(\ln.west)!0.42!(\ln.east)$)
+      coordinate (aNeck) at ($(aBase)!0.44!($(\ln.north west)!0.42!(\ln.north east)$)$)
+      coordinate (aTopC) at ($(\ln.north west)!0.42!(\ln.north east)$)
+      coordinate (aTopL) at ($(\ln.north west)!0.10!(\ln.north east)$)
+      coordinate (aTopR) at ($(\ln.north west)!0.74!(\ln.north east)$)
+      (aW) edge[thick, to path={-- (aBase) -- (aTopC)}] ()
+      ($(aTopL)!0.06!(aNeck)$) edge[thick, to path={-- ($(aTopR)!0.06!(aNeck)$) -- (aNeck) -- cycle}] ()
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfadc/.style={draw, signal, signal to=west, signal pointer angle=120, thick, minimum height=0.95cm, minimum width=1.4cm, align=center}
+]
+  % @diagram-doc: {"role":"FMCW-5G-Synth 5.65-5.925 GHz Homodyne FMCW Radar Transceiver","contract":"1.15-1.425 GHz Chirp + 4.5 GHz LO -> 5.8 GHz 1 W TX / Homodyne RX -> 14-bit 2.5 MSPS ADS7056 + RP2350A","module":"FMCW-5G-Synth/"}
+  % @diagram-sim: {"schemaVersion":1,"activeDomain":"rf","rf":{"z0Ohm":50,"temperatureK":290,"bandwidthHz":10000,"maxHarmonicOrder":3,"maxImOrder":3,"maxMixerOrderM":3,"maxMixerOrderN":3,"spurFloorDbm":-145,"phaseNoiseOffsetsHz":[100,1000,10000,100000,1000000,10000000],"wirelessLinks":[{"id":"target1","name":"50m Radar Target","txNodeId":"ant_tx","rxNodeId":"ant_rx","mode":"radar_target","rangeM":500,"rcsM2":2,"velocityMps":0,"chirpSlopeHzPerS":275000000000}],"sweep":{"mode":"single","targetNodeId":"u4","start":1000000000,"stop":2000000000,"points":21}}}
+  % @doc u4: {"role":"Chirp PLL1 (LMX2491) + CVCO55BE-1000-1500 sweeping 1.15-1.425 GHz"}
+  % @sim u4: {"domain":"rf","rfModel":"source","partId":"crystek-cvco55be-1000-1500"}
+  \node[rfpllvco, fill=green!8, label=above:{1.15--1.425 GHz (+3.5 dBm)}] (u4) at (0, 4) {LMX2491 +\\CVCO55BE};
+  % @doc fl3: {"role":"Mini-Circuits LFCN-1500D+ suppresses CVCO H2 (2.3-2.85 GHz)"}
+  % @sim fl3: {"domain":"rf","rfModel":"filter","partId":"minicircuits-lfcn-1500d-plus","portRoles":{"west":"in","east":"out"}}
+  \node[rflpf, label=above:{FL3 LFCN-1500D+}] (fl3) at (2.8, 4) {};
+  % @doc u5: {"role":"TTM PD0922J5050S2HF Wilkinson splitter (feedback + TX chirp)"}
+  % @sim u5: {"domain":"rf","rfModel":"splitter","partId":"ttm-pd0922j5050s2hf","portRoles":{"west":"in","out1":"out1","out2":"out2"}}
+  \node[rfsplitter, label=below:{U5 PD0922}] (u5) at (5.2, 4) {};
+  % @doc vco_fb: {"role":"PLL1 Fin feedback termination (51 Ohm)"}
+  \node[rblock, fill=gray!10] (vco_fb) at (5.8, 6) {VCO\_FB\\LMX2491 (51\,$\Omega$)};
+  % @doc u1: {"role":"TTM PD0922J5050S2HF Wilkinson splitter (test port + TX mixer)"}
+  % @sim u1: {"domain":"rf","rfModel":"splitter","partId":"ttm-pd0922j5050s2hf","portRoles":{"west":"in","out1":"out1","out2":"out2"}}
+  \node[rfsplitter, label=below:{U1 PD0922}] (u1) at (7.8, 4) {};
+  % @doc j4_chirp: {"role":"MS-156C3 switched test receptacle terminated in 49.9 Ohm"}
+  \node[rblock, fill=gray!10] (j4_chirp) at (8.6, 6) {J4 CHIRP\_OUT\\MS-156C3 (50\,$\Omega$)};
+  % @doc u6: {"role":"Mini-Circuits SIM-83+ TX upconverter (LO + IF = 5.65-5.925 GHz)"}
+  % @sim u6: {"domain":"rf","rfModel":"mixer","partId":"minicircuits-sim-83-plus","portRoles":{"west":"rf","south":"lo","east":"if"}}
+  \node[rfmixer, label=above:{U6 SIM-83+}] (u6) at (10.2, 4) {};
+  % @doc u7: {"role":"ADI MAX2871 fixed 4.5 GHz integer-N LO synthesizer"}
+  % @sim u7: {"domain":"rf","rfModel":"source","partId":"adi-max2871-4p5ghz"}
+  \node[rfpllvco, fill=purple!8, label=below:{4.5 GHz (+1.2 dBm)}] (u7) at (0, 1) {MAX2871\\4.5 GHz LO};
+  % @doc pad_lo: {"role":"7 dB fixed pi pad (R52=130, R53=45.3, R54=130 Ohm)"}
+  % @sim pad_lo: {"domain":"rf","rfModel":"attenuator","partId":"atten-7db-fixed","portRoles":{"west":"in","east":"out"}}
+  \node[rffixedatten, label=below:{7 dB Pi Pad}] (pad_lo) at (3.6, 1) {};
+  % @doc u9: {"role":"Mini-Circuits GALI-39+ LO driver (+17.3 dB @ 4.5 GHz)"}
+  % @sim u9: {"domain":"rf","rfModel":"amp","partId":"minicircuits-gali-39-plus","portRoles":{"west":"in","east":"out"},"params":{"gainDb":17.3,"p1dbOutDbm":11.5,"psatDbm":13}}
+  \node[rfamp, font=\tiny, label=below:{U9 GALI-39+}] (u9) at (6.8, 1) {GALI};
+  % @doc pad_tx: {"role":"5 dB fixed pi pad (R40=178, R41=30.1, R42=178 Ohm)"}
+  % @sim pad_tx: {"domain":"rf","rfModel":"attenuator","partId":"atten-5db-fixed","portRoles":{"west":"in","east":"out"}}
+  \node[rffixedatten, label=above:{5 dB Pi Pad}] (pad_tx) at (12.2, 4) {};
+  % @doc fl1: {"role":"TDK DEA165550BT-2322A1-H LTCC BPF (digitized S21)"}
+  % @sim fl1: {"domain":"rf","rfModel":"filter","partId":"tdk-dea165550bt-2322a1-h","portRoles":{"west":"in","east":"out"}}
+  \node[rfbpf, label=above:{FL1 DEA165550}] (fl1) at (14.4, 4) {};
+  % @doc u8: {"role":"Mini-Circuits GALI-39+ TX driver (+16.5 dB @ 5.8 GHz)"}
+  % @sim u8: {"domain":"rf","rfModel":"amp","partId":"minicircuits-gali-39-plus","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp, font=\tiny, label=above:{U8 GALI-39+}] (u8) at (16.6, 4) {DRV};
+  % @doc u10: {"role":"Qorvo QPA9501 3-stage 5 GHz PA (+31.7 dB, P1dB +31.8 dBm)"}
+  % @sim u10: {"domain":"rf","rfModel":"amp","partId":"qorvo-qpa9501","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp, font=\tiny, label=above:{U10 QPA9501}] (u10) at (18.8, 4) {PA};
+  % @doc fl2: {"role":"Printed 3-bowtie PA harmonic LPF (1080B, Palace eval 4)"}
+  % @sim fl2: {"domain":"rf","rfModel":"filter","partId":"fmcw-5g-bowtie-lpf-1080b","portRoles":{"west":"in","east":"out"}}
+  \node[rflpf, label=above:{FL2 Bowtie LPF}] (fl2) at (21, 4) {};
+  % @doc dc1: {"role":"Printed 20 dB backward-wave coupler (1080B, Palace eval 149); ISO terminated in 49.9 Ohm"}
+  % @sim dc1: {"domain":"rf","rfModel":"coupler","portRoles":{"in":"in","thru":"thru","iso":"cpl","cpl":"iso"}}
+  \node[rfcoupler, label=above:{DC1 20 dB Cpl}] (dc1) at (23.4, 3.75) {};
+  % @doc ant_tx: {"role":"J1 TX_OUT edge SMA / TX antenna port"}
+  % @sim ant_tx: {"domain":"rf","rfModel":"antenna","partId":"patch-antenna-5p8ghz"}
+  \node[rfantenna, label=above:{J1 TX\_OUT}] (ant_tx) at (26, 4) {};
+  % @doc ant_rx: {"role":"J6 RX_IN edge SMA / RX antenna port"}
+  % @sim ant_rx: {"domain":"rf","rfModel":"antenna","partId":"patch-antenna-5p8ghz"}
+  \node[rfantenna, label=below:{J6 RX\_IN}] (ant_rx) at (26, -2) {};
+  % @doc u11: {"role":"Mini-Circuits PMA3-63GLN+ RX LNA (23 dB, 1.0 dB NF @ 5.8 GHz)"}
+  % @sim u11: {"domain":"rf","rfModel":"amp","partId":"minicircuits-pma3-63gln-plus","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp, xscale=-1, transform shape, font=\tiny, label={[transform shape=false, anchor=center, font=\tiny]center:{LNA}}, label=below:{U11 PMA3-63GLN+}] (u11) at (23.6, -2) {};
+  % @doc fl4: {"role":"TDK DEA165550BT-2322A1-H RX image/LO rejection BPF"}
+  % @sim fl4: {"domain":"rf","rfModel":"filter","partId":"tdk-dea165550bt-2322a1-h","portRoles":{"east":"in","west":"out"}}
+  \node[rfbpf, label=below:{FL4 DEA165550}] (fl4) at (21.2, -2) {};
+  % @doc u12: {"role":"Mini-Circuits SIM-83+ RX homodyne downconverter"}
+  % @sim u12: {"domain":"rf","rfModel":"mixer","partId":"minicircuits-sim-83-plus","portRoles":{"east":"rf","north":"lo","west":"if"}}
+  \node[rfmixer, label=below:{U12 SIM-83+}] (u12) at (18.75, -2) {};
+  % @doc rx_if: {"role":"LTspice-simulated RX_IF to ADC path: 49.9R||100p, U29 LT6200 (+33.6 dB), U14 OPA836 398 kHz Sallen-Key, 33R/680p kickback"}
+  % @sim rx_if: {"domain":"rf","rfModel":"s_param","partId":"fmcw-5g-rx-if-chain-ltspice","portRoles":{"east":"in","west":"out"}}
+  \node[rblock, fill=orange!10, minimum width=3.4cm, minimum height=1.15cm, label=below:{LTspice .s2p (1 Hz--10 GHz)}] (rx_if) at (14.8, -2) {RX\_IF Chain\\U29 LT6200 + U14 OPA836};
+  % @doc u15: {"role":"TI ADS7056 14-bit 2.5 MSPS SAR ADC (AVDD=VREF=3.3 V)"}
+  % @sim u15: {"domain":"rf","rfModel":"adc","partId":"ti-ads7056-14bit-2p5msps","portRoles":{"east":"in","west":"out"}}
+  \node[rfadc, fill=yellow!18, label=below:{14-bit 2.5 MSPS}] (u15) at (10.6, -2) {ADS7056};
+  % @doc u16: {"role":"RP2350A dual-core MCU with PIO 60 MHz SPI & CS re-timing","contract":"SPI + PIO capture, range FFT","module":"firmware/rp2350/"}
+  \node[rblock, fill=blue!10, minimum width=2.4cm, minimum height=1.2cm] (u16) at (6.6, -2) {U16 RP2350A\\PIO 60 MHz SPI};
+  % @doc clk_ref: {"role":"Connor-Winfield TB522-100.0M TCXO + TI LMK1C1104A 1:4 buffer"}
+  \node[rblock, fill=gray!10, minimum width=2.8cm, minimum height=1.2cm] (clk_ref) at (1.6, -2) {X1 TB522 100 MHz\\+ U2 LMK1C1104A};
+  % @doc att1: {"role":"5 dB fixed pi pad (R40=178, R41=30.1, R42=178 Ohm)"}
+  % @sim att1: {"domain":"rf","rfModel":"attenuator","portRoles":{"west":"in","east":"out"},"params":{"attenuationDb":13}}
+  \node[rffixedatten, rotate=270, transform shape, label=above:{10 dB Pi Pad}] (att1) at (18.75, -0.25) {};
+
+  \draw[->, thick] (u4.east) -- (fl3.west);
+  \draw[->, thick] (fl3.east) -- (u5.west);
+  \draw[->, thick] ([yshift=0.25cm]u5.east) |- (vco_fb.west);
+  \draw[->, thick] ([yshift=-0.25cm]u5.east) -- (6.5, 3.75) -- (6.5, 4) -- (u1.west);
+  \draw[->, thick] ([yshift=0.25cm]u1.east) |- (j4_chirp.west);
+  \draw[->, thick] ([yshift=-0.25cm]u1.east) -- (9, 3.75) -- (9, 4) -- (u6.west);
+  \draw[->, thick] (u7.east) -- (pad_lo.west);
+  \draw[->, thick] (pad_lo.east) -- (u9.west);
+  \draw[->, thick] (u9.east) -| (u6.south);
+  \draw[->, thick] (u6.east) -- (pad_tx.west);
+  \draw[->, thick] (pad_tx.east) -- (fl1.west);
+  \draw[->, thick] (fl1.east) -- (u8.west);
+  \draw[->, thick] (u8.east) -- (u10.west);
+  \draw[->, thick] (u10.east) -- (fl2.west);
+  \draw[->, thick] (fl2.east) -- ([yshift=0.25cm]dc1.west);
+  \draw[->, thick] ([yshift=0.25cm]dc1.east) -- (ant_tx.west);
+  \draw[thick] (ant_rx.west) -- (u11.west);
+  \draw[thick] (u11.east) -- (fl4.east);
+  \draw[thick] (fl4.west) -- (u12.east);
+  \draw[thick] (u12.west) -- (rx_if.east);
+  \draw[->, thick] (rx_if.west) -- (u15.east);
+  \draw[->, thick] (u15.west) -- (u16.east);
+  \draw[->, thick] (clk_ref.east) -- node[midway, above] {/4 = 25 MHz} (u16.west);
+  \draw[->, thick] ([yshift=-0.25cm]dc1.west) -- (22.25, 3.5) -- (22.25, 2) -- (18.75, 2) -- (att1.west);
+  \draw[->, thick] (att1.east) -- (u12.north);
+\end{tikzpicture}

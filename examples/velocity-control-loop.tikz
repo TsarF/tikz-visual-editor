@@ -1,0 +1,41 @@
+\begin{tikzpicture}[
+  >=Latex,
+  block/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.5cm, align=center},
+  sum/.style={draw, circle, thick, minimum size=0.65cm, inner sep=0pt},
+  saturation/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.1cm, path picture={
+    \draw[thin, gray!65] ([xshift=3pt]path picture bounding box.west) -- ([xshift=-3pt]path picture bounding box.east);
+    \draw[thin, gray!65] ([yshift=-3pt]path picture bounding box.north) -- ([yshift=3pt]path picture bounding box.south);
+    \draw[thick] ([xshift=4pt,yshift=4pt]path picture bounding box.south west)
+      -- ([xshift=-4pt,yshift=4pt]path picture bounding box.south)
+      -- ([xshift=4pt,yshift=-4pt]path picture bounding box.north)
+      -- ([xshift=-4pt,yshift=-4pt]path picture bounding box.north east);
+  }},
+  branch/.style={fill, circle, inner sep=0pt, minimum size=3.8pt},
+  subsystem/.style={draw, dashed, rounded corners=3pt, inner sep=9pt, thick, draw=black!65}
+]
+  % @diagram-doc: {"role":"Closed-loop BLDC motor velocity controller","contract":"r(t) -> y(t) with bus saturation","module":"firmware/control/"}
+  % @doc r: {"role":"Target velocity command","contract":"f32 (rad/s)","module":"api/setpoint.rs"}
+  \node (r) at (0, 0) {$r(t)$};
+  \node[sum, label={[font=\scriptsize, inner sep=1pt]155:$+$}, label={[font=\scriptsize, inner sep=1pt]-115:$-$}] (sum1) at (1.5, 0) {};
+  % @doc C: {"role":"Anti-windup PI velocity controller","contract":"err (rad/s) -> u_cmd (V)","module":"firmware/control/pi.rs"}
+  \node[block, fill=blue!10] (C) at (3.5, 0) {$K_p + \frac{K_i}{s}$};
+  % @doc sat: {"role":"PWM bus voltage limiter","contract":"clamp [-24V, +24V]"}
+  \node[saturation, fill=orange!15] (sat) at (5.5, 0) {};
+  \node (d) at (6.25, 0.75) {$d(t)$};
+  % @doc P: {"role":"Motor & load plant dynamics","contract":"[d, u_sat] -> omega","module":"sim/plant_model.py"}
+  \node[block, fill=green!10, minimum height=1.25cm] (P) at (8, 0) {$\frac{K_m}{\tau s + 1}$};
+  \node[branch] (tap1) at (9.75, 0) {};
+  \node (y) at (11, 0) {$y(t)$};
+
+  % @doc ctrl_group: {"role":"1kHz inner actuation loop","module":"firmware/control/"}
+  \node[subsystem, fit=(C)(sat), label=above:{\footnotesize Actuator \& PI Controller}] (ctrl_group) {};
+
+  \draw[->, thick] (r.east) -- (sum1.west);
+  \draw[->, thick] (sum1.east) -- (C.west);
+  \draw[->, thick] (C.east) -- (sat.west);
+  \draw[->, thick] (d.east) |- ([yshift=0.25cm]P.west);
+  \draw[->, thick] (sat.east) -- ([yshift=-0.25cm]P.west);
+  \draw[thick] (P.east) -- (tap1);
+  \draw[->, thick] (tap1) -- (y.west);
+  \draw[->, thick] (tap1) -- (9.75, -1.5) -| (sum1.south);
+\end{tikzpicture}

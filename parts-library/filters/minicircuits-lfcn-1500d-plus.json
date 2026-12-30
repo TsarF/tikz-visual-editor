@@ -1,0 +1,28 @@
+{
+  "id": "minicircuits-lfcn-1500d-plus",
+  "name": "Mini-Circuits LFCN-1500D+ 1.5 GHz LTCC LPF",
+  "manufacturer": "Mini-Circuits",
+  "partNumber": "LFCN-1500D+",
+  "category": "filter",
+  "description": "DC-1500 MHz LTCC low-pass filter suppressing CVCO55BE 2nd/3rd harmonics before splitting.",
+  "datasheetUrl": "https://www.minicircuits.com/pdfs/LFCN-1500D+.pdf",
+  "frequencyRangeHz": [0, 1.5e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "lowpass",
+      "topology": "chebyshev1",
+      "order": 7,
+      "cutoffHz": 1.7e9,
+      "rippleDb": 0.2,
+      "insertionLossDb": 0.6,
+      "returnLossDb": 15.0
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (Mini-Circuits LFCN-1500D+ datasheet rev J)",
+    "verified": true,
+    "notes": "Mini-Circuits LFCN-1500D+ (BOM sub LFCN-1450+): DC-1.5 GHz passband, 0.6 dB typ IL @ 1.45 GHz, 3 dB ~1.825 GHz, >=20 dB @ 2.1 GHz, >=30 dB 2.15-6.6 GHz; suppresses CVCO55BE 2nd harmonic (2.3-2.85 GHz)."
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "id": "adi-max2871-4p5ghz",
+  "name": "ADI MAX2871 4.5 GHz Integer-N LO",
+  "manufacturer": "Analog Devices",
+  "partNumber": "MAX2871ETJ+T",
+  "category": "source",
+  "description": "4.5 GHz fixed integer-N synthesizer with integrated VCO locked to 100 MHz TCXO.",
+  "datasheetUrl": "https://www.analog.com/media/en/technical-documentation/data-sheets/MAX2871.pdf",
+  "frequencyRangeHz": [23.5e6, 6.0e9],
+  "ports": ["out"],
+  "model": {
+    "kind": "source",
+    "params": {
+      "freqHz": 4.5e9,
+      "powerDbm": 1.2,
+      "outputReturnLossDb": 12.0,
+      "phaseNoise": [
+        [100, -84],
+        [1000, -96],
+        [10000, -102],
+        [100000, -106],
+        [1000000, -132],
+        [10000000, -153]
+      ]
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (ADI MAX2871ETJ+T datasheet & schematic)",
+    "verified": true,
+    "notes": "ADI MAX2871ETJ+T at 4.5 GHz integer-N (N=45, fPD=100 MHz from TB522-100.0M TCXO, 310 kHz loop BW, fundamental VCO DIVA=1); RFOUTA+ set to +1.2 dBm (schematic annotation; adjustable -4 to +5 dBm via APWR)."
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "tikz-visual-studio-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Visual TikZ Block-Diagram Studio (VS Code Extension, Standalone Electron Workbench, and Bidirectional LLM Co-Design / MCP)",
+  "workspaces": [
+    "packages/tikz-core",
+    "packages/node-services",
+    "packages/editor-ui",
+    "packages/mcp-server",
+    "packages/vscode-ext",
+    "packages/electron-app"
+  ],
+  "scripts": {
+    "build": "npm run build -w @tikz-studio/tikz-core && npm run build -w @tikz-studio/node-services && npm run build -w @tikz-studio/editor-ui && npm run build -w @tikz-studio/mcp-server && npm run build -w tikz-visual-editor && npm run build -w @tikz-studio/electron-app",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev:ui": "npm run dev -w @tikz-studio/editor-ui",
+    "dev:electron": "npm run build -w @tikz-studio/tikz-core && npm run build -w @tikz-studio/node-services && npm run build -w @tikz-studio/editor-ui && npm run start -w @tikz-studio/electron-app",
+    "mcp": "node packages/mcp-server/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

@@ -1,0 +1,199 @@
+\begin{tikzpicture}[
+  >=Latex,
+  rblock/.style={draw, rectangle, rounded corners=4pt, thick, minimum height=1.0cm, minimum width=1.6cm, align=center},
+  rfadc/.style={draw, signal, signal to=west, signal pointer angle=120, thick, minimum height=0.95cm, minimum width=1.4cm, align=center},
+  rflo/.style={draw, circle, thick, minimum size=0.85cm, inner sep=0pt, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (loW) at ($(\ln.west)!0.2!(\ln.east)$)
+      coordinate (loC) at (\ln.center)
+      coordinate (loE) at ($(\ln.west)!0.8!(\ln.east)$)
+      coordinate (loUp) at ($(\ln.center)!0.55!(\ln.north)$)
+      coordinate (loDn) at ($(\ln.center)!0.55!(\ln.south)$)
+      (loW) edge[thick, to path={.. controls ($(loW)!0.5!(loC) + (loUp) - (loC)$) and ($(loW)!0.5!(loC) + (loUp) - (loC)$) .. (loC) .. controls ($(loC)!0.5!(loE) + (loDn) - (loC)$) and ($(loC)!0.5!(loE) + (loDn) - (loC)$) .. (loE)}] ()
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfmixer/.style={draw, circle, thick, minimum size=0.8cm, inner sep=0pt, path picture={
+      \draw[thick] (path picture bounding box.south west) -- (path picture bounding box.north east);
+      \draw[thick] (path picture bounding box.north west) -- (path picture bounding box.south east);
+    }},
+  rfamp/.style={draw, isosceles triangle, isosceles triangle apex angle=60, shape border rotate=0, thick, minimum height=1.0cm, minimum width=1.05cm, inner sep=1.5pt, align=center},
+  rfantenna/.style={rectangle, minimum height=1.15cm, minimum width=0.95cm, inner sep=0pt, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (aW) at (\ln.west)
+      coordinate (aBase) at ($(\ln.west)!0.42!(\ln.east)$)
+      coordinate (aNeck) at ($(aBase)!0.44!($(\ln.north west)!0.42!(\ln.north east)$)$)
+      coordinate (aTopC) at ($(\ln.north west)!0.42!(\ln.north east)$)
+      coordinate (aTopL) at ($(\ln.north west)!0.10!(\ln.north east)$)
+      coordinate (aTopR) at ($(\ln.north west)!0.74!(\ln.north east)$)
+      (aW) edge[thick, to path={-- (aBase) -- (aTopC)}] ()
+      ($(aTopL)!0.06!(aNeck)$) edge[thick, to path={-- ($(aTopR)!0.06!(aNeck)$) -- (aNeck) -- cycle}] ()
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rflpf/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.2cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (wTEdgeL) at ($(\ln.south west)!0.76!(\ln.north west)$)
+    coordinate (wTEdgeR) at ($(\ln.south east)!0.76!(\ln.north east)$)
+    coordinate (wTL) at ($(wTEdgeL)!0.12!(wTEdgeR)$)
+    coordinate (wTR) at ($(wTEdgeL)!0.88!(wTEdgeR)$)
+    coordinate (wTM) at ($(wTL)!0.5!(wTR)$)
+    coordinate (wTUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wTL) edge[thick, to path={.. controls ($(wTL)!0.5!(wTM) + (wTUp)$) .. (wTM) .. controls ($(wTM)!0.5!(wTR) - (wTUp)$) .. (wTR)}] ()
+    coordinate (wTSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wTSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wTM) - (wTSX) - (wTSY)$) edge[semithick] ($(wTM) + (wTSX) + (wTSY)$)
+      coordinate (wMEdgeL) at ($(\ln.south west)!0.5!(\ln.north west)$)
+    coordinate (wMEdgeR) at ($(\ln.south east)!0.5!(\ln.north east)$)
+    coordinate (wML) at ($(wMEdgeL)!0.12!(wMEdgeR)$)
+    coordinate (wMR) at ($(wMEdgeL)!0.88!(wMEdgeR)$)
+    coordinate (wMM) at ($(wML)!0.5!(wMR)$)
+    coordinate (wMUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wML) edge[thick, to path={.. controls ($(wML)!0.5!(wMM) + (wMUp)$) .. (wMM) .. controls ($(wMM)!0.5!(wMR) - (wMUp)$) .. (wMR)}] ()
+    coordinate (wMSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wMSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wMM) - (wMSX) - (wMSY)$) edge[semithick] ($(wMM) + (wMSX) + (wMSY)$)
+      coordinate (wBEdgeL) at ($(\ln.south west)!0.24!(\ln.north west)$)
+    coordinate (wBEdgeR) at ($(\ln.south east)!0.24!(\ln.north east)$)
+    coordinate (wBL) at ($(wBEdgeL)!0.12!(wBEdgeR)$)
+    coordinate (wBR) at ($(wBEdgeL)!0.88!(wBEdgeR)$)
+    coordinate (wBM) at ($(wBL)!0.5!(wBR)$)
+    coordinate (wBUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wBL) edge[thick, to path={.. controls ($(wBL)!0.5!(wBM) + (wBUp)$) .. (wBM) .. controls ($(wBM)!0.5!(wBR) - (wBUp)$) .. (wBR)}] ()
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rffixedatten/.style={draw, rectangle, thick, minimum height=0.95cm, minimum width=1.15cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (atL) at ($(\ln.west)!0.10!(\ln.east)$)
+      coordinate (atR) at ($(\ln.west)!0.90!(\ln.east)$)
+      coordinate (atUp) at ($(\ln.center)!0.36!(\ln.north) - (\ln.center)$)
+      (atL) edge[thick, to path={-- ($(atL)!0.18!(atR)$) -- ($(atL)!0.28!(atR) + (atUp)$) -- ($(atL)!0.42!(atR) - (atUp)$) -- ($(atL)!0.58!(atR) + (atUp)$) -- ($(atL)!0.72!(atR) - (atUp)$) -- ($(atL)!0.82!(atR)$) -- (atR)}] ()
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfbpf/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.2cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (wTEdgeL) at ($(\ln.south west)!0.76!(\ln.north west)$)
+    coordinate (wTEdgeR) at ($(\ln.south east)!0.76!(\ln.north east)$)
+    coordinate (wTL) at ($(wTEdgeL)!0.12!(wTEdgeR)$)
+    coordinate (wTR) at ($(wTEdgeL)!0.88!(wTEdgeR)$)
+    coordinate (wTM) at ($(wTL)!0.5!(wTR)$)
+    coordinate (wTUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wTL) edge[thick, to path={.. controls ($(wTL)!0.5!(wTM) + (wTUp)$) .. (wTM) .. controls ($(wTM)!0.5!(wTR) - (wTUp)$) .. (wTR)}] ()
+    coordinate (wTSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wTSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wTM) - (wTSX) - (wTSY)$) edge[semithick] ($(wTM) + (wTSX) + (wTSY)$)
+      coordinate (wMEdgeL) at ($(\ln.south west)!0.5!(\ln.north west)$)
+    coordinate (wMEdgeR) at ($(\ln.south east)!0.5!(\ln.north east)$)
+    coordinate (wML) at ($(wMEdgeL)!0.12!(wMEdgeR)$)
+    coordinate (wMR) at ($(wMEdgeL)!0.88!(wMEdgeR)$)
+    coordinate (wMM) at ($(wML)!0.5!(wMR)$)
+    coordinate (wMUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wML) edge[thick, to path={.. controls ($(wML)!0.5!(wMM) + (wMUp)$) .. (wMM) .. controls ($(wMM)!0.5!(wMR) - (wMUp)$) .. (wMR)}] ()
+      coordinate (wBEdgeL) at ($(\ln.south west)!0.24!(\ln.north west)$)
+    coordinate (wBEdgeR) at ($(\ln.south east)!0.24!(\ln.north east)$)
+    coordinate (wBL) at ($(wBEdgeL)!0.12!(wBEdgeR)$)
+    coordinate (wBR) at ($(wBEdgeL)!0.88!(wBEdgeR)$)
+    coordinate (wBM) at ($(wBL)!0.5!(wBR)$)
+    coordinate (wBUp) at ($(\ln.center)!0.16!(\ln.north) - (\ln.center)$)
+    (wBL) edge[thick, to path={.. controls ($(wBL)!0.5!(wBM) + (wBUp)$) .. (wBM) .. controls ($(wBM)!0.5!(wBR) - (wBUp)$) .. (wBR)}] ()
+    coordinate (wBSX) at ($(\ln.center)!0.10!(\ln.east) - (\ln.center)$)
+    coordinate (wBSY) at ($(\ln.center)!0.10!(\ln.north) - (\ln.center)$)
+    ($(wBM) - (wBSX) - (wBSY)$) edge[semithick] ($(wBM) + (wBSX) + (wBSY)$)
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  rfcoupler/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.4cm, append after command={
+      \pgfextra{\let\ln\tikzlastnode}
+      coordinate (cpTL) at ($(\ln.west)!0.5!(\ln.north west)$)
+      coordinate (cpTR) at ($(\ln.east)!0.5!(\ln.north east)$)
+      coordinate (cpBL) at ($(\ln.west)!0.5!(\ln.south west)$)
+      coordinate (cpBR) at ($(\ln.east)!0.5!(\ln.south east)$)
+      coordinate (cpM1) at ($(cpTL)!0.32!(cpTR)$)
+      coordinate (cpM2) at ($(cpBL)!0.68!(cpBR)$)
+      coordinate (cpM3) at ($(cpBL)!0.32!(cpBR)$)
+      coordinate (cpM4) at ($(cpTL)!0.68!(cpTR)$)
+      (cpTL) edge[thick] (cpTR)
+      (cpBL) edge[thick] (cpBR)
+      ($(cpM1)!0.12!(cpM2)$) edge[<->, thin, gray!80] ($(cpM2)!0.12!(cpM1)$)
+      ($(cpM3)!0.12!(cpM4)$) edge[<->, thin, gray!80] ($(cpM4)!0.12!(cpM3)$)
+      \pgfextra{\let\tikzlastnode\ln}
+    }},
+  gain/.style={draw, isosceles triangle, isosceles triangle apex angle=60, shape border rotate=0, thick, minimum height=0.9cm, minimum width=0.9cm, inner sep=1pt, align=center}
+]
+  % @diagram-doc: {"role":"5GHz / FMCW Radar Homodyne Transceiver","contract":"SPI Chirp Trigger -> Range-Doppler FFT Baseband","module":"hw/radar_5ghz/"}
+  % @diagram-sim: {"schemaVersion":1,"activeDomain":"rf","rf":{"z0Ohm":50,"temperatureK":290,"bandwidthHz":1000000,"maxHarmonicOrder":3,"maxImOrder":3,"maxMixerOrderM":3,"maxMixerOrderN":3,"spurFloorDbm":-145,"phaseNoiseOffsetsHz":[100,1000,10000,100000,1000000,10000000],"wirelessLinks":[{"id":"target1","name":"50m Target","txNodeId":"ant1","rxNodeId":"ant2","mode":"radar_target","rangeM":50,"rcsM2":2,"velocityMps":10,"chirpSlopeHzPerS":5000000000000}],"sweep":{"mode":"single"}}}
+  % @doc mcu: {"role":"RP2350 dual-core DSP & range-FFT controller","contract":"SPI + PIO high-speed capture","module":"firmware/rp2350/"}
+  \node[rblock, fill=blue!10, minimum width=2.75cm, minimum height=1.25cm, text width=2.516cm] (mcu) at (6, -1) {MCU (RP$2350$)};
+  % @doc adc1: {"role":"40 MSPS 12-bit Beat-IF ADC"}
+  % @sim adc1: {"domain":"rf","rfModel":"adc","partId":"adc-12bit-40msps","portRoles":{"east":"in"}}
+  \node[rfadc, fill=yellow!18] (adc1) at (10.5, -1) {ADC};
+  % @sim lo1: {"domain":"rf","rfModel":"source","partId":"pll-vco-1p25ghz-chirp","params":{"freqHz":1250000000,"powerDbm":3.5}}
+  \node[rflo, label=above:{1-1.5GHz}] (lo1) at (-3.75, 3) {};
+  % @sim mix1: {"domain":"rf","rfModel":"mixer","partId":"minicircuits-sim-83-plus","portRoles":{"west":"rf","south":"lo","east":"if"}}
+  \node[rfmixer, label=above:{SIM-83+}] (mix1) at (6.75, 3) {};
+  % @sim lo2: {"domain":"rf","rfModel":"source","partId":"lo-4p6ghz-fixed","params":{"freqHz":4600000000,"powerDbm":1.2}}
+  \node[rflo, font=\large, label=above:{4.6GHz}] (lo2) at (-3, 0.75) {};
+  % @sim amp1: {"domain":"rf","rfModel":"amp","partId":"driver-amp-5ghz","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp, minimum width=1cm, minimum height=1cm] (amp1) at (12.5, 3) {};
+  % @sim amp2: {"domain":"rf","rfModel":"amp","partId":"pa-5ghz-25dbm","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp, minimum width=1cm, minimum height=1cm, font=\tiny] (amp2) at (14.25, 3) {PA};
+  % @sim ant1: {"domain":"rf","rfModel":"antenna","partId":"patch-antenna-5p8ghz"}
+  \node[rfantenna] (ant1) at (21, 3) {};
+  % @sim mix2: {"domain":"rf","rfModel":"mixer","partId":"generic-homodyne-mixer-5ghz","portRoles":{"east":"rf","north":"lo","west":"if"}}
+  \node[rfmixer] (mix2) at (17.5, -1) {};
+  % @sim lpf1: {"domain":"rf","rfModel":"filter","partId":"lpf-if-15mhz-butter5","portRoles":{"east":"in","west":"out"}}
+  \node[rflpf, minimum width=1cm] (lpf1) at (16, -1) {};
+  % @sim amp3: {"domain":"rf","rfModel":"amp","partId":"lna-5ghz-low-noise","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp, xscale=-1, transform shape, minimum width=1cm, minimum height=1cm, font=\tiny, label={[transform shape=false, anchor=center, font=\tiny]center:{LNA}}] (amp3) at (19, -1) {};
+  % @sim ant2: {"domain":"rf","rfModel":"antenna","partId":"patch-antenna-5p8ghz"}
+  \node[rfantenna] (ant2) at (21, -1) {};
+  % @sim lpf2: {"domain":"rf","rfModel":"filter","partId":"lpf-1p8ghz-cheby5","portRoles":{"west":"in","east":"out"}}
+  \node[rflpf, minimum width=1cm] (lpf2) at (-2, 3) {};
+  % @sim att1: {"domain":"rf","rfModel":"attenuator","portRoles":{"south":"in","north":"out"},"params":{"attenuationDb":3.7}}
+  \node[rffixedatten, rotate=270, transform shape] (att1) at (0, 3) {};
+  % @sim lpf3: {"domain":"rf","rfModel":"filter","partId":"lpf-5p2ghz-cheby5","portRoles":{"west":"in","east":"out"}}
+  \node[rflpf, minimum width=1cm] (lpf3) at (-1.25, 0.75) {};
+  % @sim amp5: {"domain":"rf","rfModel":"amp","partId":"driver-amp-5ghz","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp] (amp5) at (3.25, 0.75) {};
+  % @sim bpf1: {"domain":"rf","rfModel":"filter","partId":"bpf-5p6-6p1ghz-cheby5","portRoles":{"west":"in","east":"out"}}
+  \node[rfbpf, minimum width=1cm] (bpf1) at (10.45, 3) {};
+  % @sim att3: {"domain":"rf","rfModel":"attenuator","partId":"atten-3db-fixed","portRoles":{"north":"in","south":"out"}}
+  \node[rffixedatten, rotate=90, transform shape] (att3) at (8.5, 3) {};
+  % @sim lpf4: {"domain":"rf","rfModel":"filter","partId":"lpf-6p5ghz-cheby5","portRoles":{"west":"in","east":"out"}}
+  \node[rflpf, minimum width=1cm] (lpf4) at (16, 3) {};
+  % @sim cpl1: {"domain":"rf","rfModel":"coupler","partId":"coupler-10db-5ghz","portRoles":{"in":"in","thru":"thru","iso":"cpl","cpl":"iso"}}
+  \node[rfcoupler] (cpl1) at (19, 2.75) {};
+  % @sim att4: {"domain":"rf","rfModel":"attenuator","partId":"atten-6db-fixed","portRoles":{"north":"in","south":"out"}}
+  \node[rffixedatten] (att4) at (17.5, 1) {};
+  % @sim amp6: {"domain":"rf","rfModel":"amp","partId":"if-baseband-amp","portRoles":{"west":"in","east":"out"}}
+  \node[rfamp, xscale=-1, transform shape, minimum width=1cm, minimum height=1cm] (amp6) at (14.25, -1) {};
+  % @sim K1: {"domain":"rf","rfModel":"filter","portRoles":{"west":"in","east":"out"},"params":{"filterType":"lowpass","topology":"butterworth","order":1,"cutoffHz":10000000,"insertionLossDb":0.2,"returnLossDb":18}}
+  \node[gain, xscale=-1, transform shape, minimum width=1cm, minimum height=1cm, font=\tiny, label={[transform shape=false, anchor=center, font=\tiny]center:{$\frac{K\omega_c}{s+\omega_c}$}}] (K1) at (12.5, -1) {};
+  \node[text width=1.75cm, align=center] (node1) at (21, 4) {TX};
+  \node[text width=1.75cm, align=center] (node2) at (21, 0) {RX};
+  % @sim att5: {"domain":"rf","rfModel":"attenuator","portRoles":{"south":"in","north":"out"},"params":{"attenuationDb":3.5}}
+  \node[rffixedatten, rotate=270, transform shape] (att5) at (2.5, 3) {};
+  % @sim att6: {"domain":"rf","rfModel":"attenuator","portRoles":{"south":"in","north":"out"},"params":{"attenuationDb":7}}
+  \node[rffixedatten, rotate=270, transform shape] (att6) at (1, 0.75) {};
+
+  \draw[thick] (amp1.east) -- (amp2.west);
+  \draw[thick] (mix2.west) -- (lpf1.east);
+  \draw[thick] (ant2.west) -- (amp3.west);
+  \draw[thick] (amp3.east) -- (mix2.east);
+  \draw[->, thick] (lo1.east) -- (lpf2.west);
+  \draw[->, thick] (lo2.east) -- (lpf3.west);
+  \draw[->, thick] (mix1.east) -- (att3.north);
+  \draw[->, thick] (att3.south) -- (bpf1.west);
+  \draw[->, thick] (bpf1.east) -- (amp1.west);
+  \draw[->, thick] (amp2.east) -- (lpf4.west);
+  \draw[->, thick] (lpf4.east) -- ([yshift=0.25cm]cpl1.west);
+  \draw[->, thick] ([yshift=0.25cm]cpl1.east) -- (ant1.west);
+  \draw[->, thick] ([yshift=-0.25cm]cpl1.west) -| (att4.north);
+  \draw[->, thick] (att4.south) -- (mix2.north);
+  \draw[->, thick] (lpf1.west) -- (amp6.west);
+  \draw[->, thick] (amp6.east) -- (K1.west);
+  \draw[->, thick] (K1.east) -- (adc1.east);
+  \draw[->, thick] (lpf2.east) -- (att1.south);
+  \draw[->, thick] (att1.north) -- (att5.south);
+  \draw[->, thick] (att5.north) -- (mix1.west);
+  \draw[->, thick] (lpf3.east) -- (att6.south);
+  \draw[->, thick] (att6.north) -- (amp5.west);
+  \draw[->, thick] (amp5.east) -| (mix1.south);
+\end{tikzpicture}

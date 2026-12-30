@@ -1,0 +1,28 @@
+{
+  "id": "driver-amp-5ghz",
+  "name": "5 GHz Driver Amplifier",
+  "manufacturer": "Generic",
+  "partNumber": "DRV-5G-15",
+  "category": "amp",
+  "description": "15 dB linear driver amplifier for LO / TX chain conditioning.",
+  "frequencyRangeHz": [0.5e9, 7.0e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 15.0,
+      "nfDb": 3.5,
+      "p1dbOutDbm": 20.0,
+      "psatDbm": 22.0,
+      "oip3Dbm": 32.0,
+      "oip2Dbm": 45.0,
+      "amPmDegPerDb": 1.5,
+      "s11Db": -14.0,
+      "s22Db": -14.0,
+      "s12Db": -28.0,
+      "rappP": 2.5,
+      "delayS": 0.18e-9
+    }
+  },
+  "provenance": { "source": "Starter behavioral model", "verified": true }
+}

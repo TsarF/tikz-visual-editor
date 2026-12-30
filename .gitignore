@@ -1,0 +1,15 @@
+node_modules/
+dist/
+out/
+*.vsix
+.DS_Store
+*.log
+.tex-preview-tmp/
+.venv/
+packages/sim-python/.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+packages/vscode-ext/media/
+*.tsbuildinfo
+*.egg-info/

@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tikz-visual-studio.local/schemas/rf-part.schema.json",
+  "title": "Visual TikZ Studio RF Part Definition",
+  "type": "object",
+  "required": ["id", "name", "category", "ports", "model"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$"
+    },
+    "name": { "type": "string", "minLength": 1 },
+    "manufacturer": { "type": "string" },
+    "partNumber": { "type": "string" },
+    "category": {
+      "type": "string",
+      "enum": [
+        "source",
+        "amp",
+        "mixer",
+        "filter",
+        "attenuator",
+        "coupler",
+        "splitter",
+        "circulator",
+        "rf_switch",
+        "phase_shifter",
+        "freq_mult",
+        "antenna",
+        "adc",
+        "dac",
+        "s_param",
+        "custom_py"
+      ]
+    },
+    "description": { "type": "string" },
+    "datasheetUrl": { "type": "string" },
+    "frequencyRangeHz": {
+      "type": "array",
+      "items": { "type": "number" },
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "ports": {
+      "type": "array",
+      "items": { "type": "string" },
+      "minItems": 1
+    },
+    "model": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string" },
+        "params": { "type": "object" }
+      }
+    },
+    "sParams": {
+      "type": "object",
+      "properties": {
+        "touchstonePath": { "type": "string" },
+        "portOrder": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "z0Ohm": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "properties": {
+        "source": { "type": "string" },
+        "verified": { "type": "boolean" },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}

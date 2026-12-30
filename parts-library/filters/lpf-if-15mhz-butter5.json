@@ -1,0 +1,22 @@
+{
+  "id": "lpf-if-15mhz-butter5",
+  "name": "15 MHz 5th-Order Butterworth IF LPF",
+  "manufacturer": "Generic",
+  "partNumber": "LPF-IF-15M-B5",
+  "category": "filter",
+  "description": "Anti-aliasing baseband LPF ahead of 40 MSPS beat-IF ADC.",
+  "frequencyRangeHz": [0, 1e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "lowpass",
+      "topology": "butterworth",
+      "order": 5,
+      "cutoffHz": 15e6,
+      "insertionLossDb": 0.5,
+      "returnLossDb": 18.0
+    }
+  },
+  "provenance": { "source": "Analytical Butterworth filter", "verified": true }
+}

@@ -1,0 +1,29 @@
+{
+  "id": "fmcw-5g-printed-coupler-20db-1080b",
+  "name": "Printed 20 dB Microstrip Coupler (1080B, e149)",
+  "manufacturer": "FMCW-5G-Synth (Custom PCB)",
+  "partNumber": "CPL_Microstrip_20dB_1080B_e149",
+  "category": "coupler",
+  "description": "Printed backward-wave 20 dB coupled-line microstrip directional coupler on JLC 1080B tapping TX PA output for RX LO.",
+  "frequencyRangeHz": [4.0e9, 8.0e9],
+  "ports": ["in", "thru", "cpl", "iso"],
+  "model": {
+    "kind": "coupler",
+    "params": {
+      "couplingDb": 20.45,
+      "insertionLossDb": 0.25,
+      "directivityDb": 10.6,
+      "returnLossDb": 29.3
+    }
+  },
+  "sParams": {
+    "touchstonePath": "s-params/fmcw-5g-printed-coupler-20db-1080b.s4p",
+    "portOrder": ["in", "thru", "cpl", "iso"],
+    "z0Ohm": 50
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth/simulations/runs/_validate/cpl_validate__cpl_best_eval149.json",
+    "verified": true,
+    "notes": "Palace FEM fine-mesh validated eval 149 v3b (FMCW-5G-Synth/simulations/runs/_validate/cpl_validate__cpl_best_eval149.json, JLC 1080B): thru IL 0.25 dB, coupling 20.29-20.63 dB, S11 -29.3 dB, directivity 10.6 dB. Backward-wave coupler."
+  }
+}

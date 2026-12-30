@@ -1,0 +1,26 @@
+{
+  "id": "lo-4p6ghz-fixed",
+  "name": "4.6 GHz Fixed LO Synthesizer",
+  "manufacturer": "Generic",
+  "partNumber": "LO-4P6G-FIXED",
+  "category": "source",
+  "description": "4.6 GHz low-phase-noise fixed local oscillator.",
+  "frequencyRangeHz": [4.0e9, 5.2e9],
+  "ports": ["out"],
+  "model": {
+    "kind": "source",
+    "params": {
+      "freqHz": 4.6e9,
+      "powerDbm": 0.0,
+      "outputReturnLossDb": 15.0,
+      "phaseNoise": [
+        [1e3, -78],
+        [10e3, -98],
+        [100e3, -115],
+        [1e6, -134],
+        [10e6, -148]
+      ]
+    }
+  },
+  "provenance": { "source": "Starter fixed LO model", "verified": true }
+}

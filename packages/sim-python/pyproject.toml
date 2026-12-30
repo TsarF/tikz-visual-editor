@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tikz-sim"
+version = "0.1.0"
+description = "Multi-domain simulation engine (RF frequency-domain + N-port S-parameter wave solver) for Visual TikZ Studio"
+requires-python = ">=3.11"
+dependencies = [
+    "numpy",
+    "scipy",
+    "scikit-rf",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[project.scripts]
+tikz-sim-worker = "tikz_sim.worker:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]

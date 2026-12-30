@@ -1,0 +1,22 @@
+{
+  "id": "atten-7db-fixed",
+  "name": "7 dB Fixed Pi Attenuator (130/45.3/130 Ohm)",
+  "manufacturer": "Generic / YAGEO 0402",
+  "partNumber": "PI-ATTEN-7DB",
+  "category": "attenuator",
+  "description": "50 Ohm thin-film 0402 pi attenuator pad between MAX2871 RFOUTA+ and U9 GALI-39+ LO driver.",
+  "frequencyRangeHz": [0, 12.0e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "attenuator",
+    "params": {
+      "attenuationDb": 7.0,
+      "returnLossDb": 26.0
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth schematic (R52/R53/R54)",
+    "verified": true,
+    "notes": "50 Ohm thin-film 0402 pi pad (R52=130 Ohm, R53=45.3 Ohm, R54=130 Ohm; exact 7.06 dB loss) between U7 MAX2871 RFOUTA+ and U9 GALI-39+ LO driver."
+  }
+}

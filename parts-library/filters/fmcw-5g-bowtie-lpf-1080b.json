@@ -1,0 +1,32 @@
+{
+  "id": "fmcw-5g-bowtie-lpf-1080b",
+  "name": "Printed 3-Bowtie PA Harmonic LPF (1080B, e4)",
+  "manufacturer": "FMCW-5G-Synth (Custom PCB)",
+  "partNumber": "LPF_Bowtie_PA_1080B_e4",
+  "category": "filter",
+  "description": "Printed microstrip 3-bowtie radial-stub low-pass filter on JLC 1080B for PA H2/H3 harmonic rejection.",
+  "frequencyRangeHz": [0, 24.0e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "lowpass",
+      "topology": "chebyshev1",
+      "order": 7,
+      "cutoffHz": 8.16e9,
+      "rippleDb": 0.2,
+      "insertionLossDb": 0.71,
+      "returnLossDb": 23.8
+    }
+  },
+  "sParams": {
+    "touchstonePath": "s-params/fmcw-5g-bowtie-lpf-1080b.s2p",
+    "portOrder": ["in", "out"],
+    "z0Ohm": 50
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth/simulations/runs/_validate/lpfp_validate_lpfp_best_e4.json",
+    "verified": true,
+    "notes": "Palace FEM fine-mesh validated eval 4 (FMCW-5G-Synth/simulations/runs/_validate/lpfp_validate_lpfp_best_e4.json, JLC 1080B): IL 0.71 dB @ 5.8 GHz, S11 -23.8 dB, H2 41.8 dB, H3 42.2 dB, f3dB 8.16 GHz."
+  }
+}

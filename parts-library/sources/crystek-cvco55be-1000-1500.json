@@ -1,0 +1,35 @@
+{
+  "id": "crystek-cvco55be-1000-1500",
+  "name": "Crystek CVCO55BE-1000-1500 + LMX2491 Chirp",
+  "manufacturer": "Crystek / Texas Instruments",
+  "partNumber": "CVCO55BE-1000-1500",
+  "category": "source",
+  "description": "1.0-1.5 GHz VCO locked by TI LMX2491 fractional-N ramp PLL sweeping 1.15-1.425 GHz (275 MHz BW).",
+  "datasheetUrl": "https://www.crystek.com/specification/vco/CVCO55BE-1000-1500.pdf",
+  "frequencyRangeHz": [1.0e9, 1.5e9],
+  "ports": ["out"],
+  "model": {
+    "kind": "source",
+    "params": {
+      "freqHz": 1.3e9,
+      "powerDbm": 3.5,
+      "outputReturnLossDb": 12.0,
+      "chirpBandwidthHz": 275e6,
+      "chirpDurationS": 1.0e-3,
+      "chirpSlopeHzPerS": 2.75e11,
+      "phaseNoise": [
+        [100, -76],
+        [1000, -86],
+        [10000, -95],
+        [100000, -115],
+        [1000000, -135],
+        [10000000, -152]
+      ]
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (Crystek CVCO55BE-1000-1500 rev K + TI LMX2491)",
+    "verified": true,
+    "notes": "Crystek CVCO55BE-1000-1500 rev K (+3.5 dBm typ, H2 -10 dBc, H3 -20 dBc, Vt 0.5-4.5 V) locked by TI LMX2491 (fPD 50 MHz, 300 kHz loop BW) sweeping 1.15-1.425 GHz."
+  }
+}

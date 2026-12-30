@@ -1,0 +1,28 @@
+{
+  "id": "pa-5ghz-25dbm",
+  "name": "5 GHz Power Amplifier (+25 dBm P1dB)",
+  "manufacturer": "Generic",
+  "partNumber": "PA-5G-25",
+  "category": "amp",
+  "description": "Medium-power 5–6 GHz transmit PA with +25 dBm P1dB and +36 dBm OIP3.",
+  "frequencyRangeHz": [4.5e9, 6.5e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 16.0,
+      "nfDb": 5.0,
+      "p1dbOutDbm": 25.0,
+      "psatDbm": 27.0,
+      "oip3Dbm": 36.0,
+      "oip2Dbm": 48.0,
+      "amPmDegPerDb": 2.2,
+      "s11Db": -12.0,
+      "s22Db": -12.0,
+      "s12Db": -30.0,
+      "rappP": 2.2,
+      "delayS": 0.22e-9
+    }
+  },
+  "provenance": { "source": "Starter behavioral model", "verified": true }
+}

@@ -1,0 +1,58 @@
+{
+  "id": "minicircuits-sim-83-plus",
+  "name": "Mini-Circuits SIM-83+ Level 7 Mixer",
+  "manufacturer": "Mini-Circuits",
+  "partNumber": "SIM-83+",
+  "category": "mixer",
+  "description": "Wideband 2.8–8.3 GHz double-balanced Level 7 (+7 dBm LO) passive mixer with DC–3.0 GHz IF.",
+  "datasheetUrl": "https://www.minicircuits.com/pdfs/SIM-83+.pdf",
+  "frequencyRangeHz": [2.8e9, 8.3e9],
+  "ports": ["rf", "lo", "if"],
+  "model": {
+    "kind": "mixer",
+    "params": {
+      "conversionLossDb": 6.5,
+      "loDriveNominalDbm": 7.0,
+      "loDriveMinDbm": 4.0,
+      "loDriveMaxDbm": 10.0,
+      "loDriveSensitivityDbPerDb": 0.5,
+      "p1dbInDbm": 1.0,
+      "iip3Dbm": 14.0,
+      "iip2Dbm": 44.0,
+      "nfDb": 7.0,
+      "loToRfIsolationDb": 34.0,
+      "loToIfIsolationDb": 28.0,
+      "rfToIfIsolationDb": 25.0,
+      "imageRejectionDb": 0.0,
+      "rfReturnLossDb": 12.0,
+      "loReturnLossDb": 12.0,
+      "ifReturnLossDb": 14.0,
+      "ifRangeHz": [0, 3.0e9],
+      "spurTable": {
+        "description": "Representative Mini-Circuits SIM-83+ MxN spur table (dBc relative to 1x1 desired IF at LO=+7 dBm, RF=-10 dBm)",
+        "refRfDbm": -10.0,
+        "entries": {
+          "1,1": 0,
+          "0,1": -28,
+          "0,2": -38,
+          "0,3": -46,
+          "1,0": -25,
+          "1,2": -40,
+          "1,3": -22,
+          "2,0": -55,
+          "2,1": -52,
+          "2,2": -60,
+          "2,3": -54,
+          "3,1": -55,
+          "3,2": -62,
+          "3,3": -64
+        }
+      }
+    }
+  },
+  "provenance": {
+    "source": "Starter model based on typical Mini-Circuits SIM-83+ Level 7 specifications",
+    "verified": false,
+    "notes": "Verify against latest SIM-83+ datasheet PDF revision for exact frequency-specific LO-RF/LO-IF isolation and MxN spur cells."
+  }
+}

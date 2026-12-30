@@ -1,0 +1,27 @@
+{
+  "id": "fmcw-5g-rx-if-chain-ltspice",
+  "name": "FMCW-5G-Synth RX_IF to ADC Chain (LTspice)",
+  "manufacturer": "FMCW-5G-Synth (LTspice 24)",
+  "partNumber": "RX_IF-LT6200-OPA836-ADS7056",
+  "category": "s_param",
+  "description": "Full LTspice-simulated RX_IF to ADS7056 AINP path: 49.9 Ohm || 100 pF IF termination, U29 LT6200 +33.6 dB preamp, U14 OPA836 398 kHz Sallen-Key LPF, and 33 Ohm / 680 pF kickback filter.",
+  "frequencyRangeHz": [1.0, 10.0e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "s_param",
+    "params": {
+      "gainDb": 33.29,
+      "nfDb": 10.37
+    }
+  },
+  "sParams": {
+    "touchstonePath": "s-params/fmcw-5g-rx-if-chain-ltspice.s2p",
+    "portOrder": ["in", "out"],
+    "z0Ohm": 50
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth/simulations/sallen_key/rx_if_to_adc_sparam.cir (LTspice 24.0.11)",
+    "verified": true,
+    "notes": "LTspice 24.0.11 .net/.ac (1001 pts, 1 Hz-10 GHz) + .noise using LTC2.lib (LT6200) and TI opa836_a.lib (OPA836). Port 1=RX_IF (50 Ohm), Port 2=AINP buffered to 50 Ohm wave adapter (S21=2*V(ainp)/V_emf). Midband S21=+33.29 dB @ 10 kHz, S11=-31.91 dB, -3 dB @ 398 kHz (+30.21 dB), -21.8 dB re passband @ 1.25 MHz (+11.54 dB), -165.98 dB @ 5.8 GHz, IEEE NF=10.37 dB @ 100 kHz (inoise=3.005 nV/rtHz, T=300.15 K)."
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "id": "atten-6db-fixed",
+  "name": "6 dB Fixed Attenuator",
+  "manufacturer": "Generic",
+  "partNumber": "ATT-6DB",
+  "category": "attenuator",
+  "description": "Broadband 50 Ω 6 dB resistive pad.",
+  "frequencyRangeHz": [0, 20e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "attenuator",
+    "params": { "attenuationDb": 6.0, "returnLossDb": 24.0 }
+  },
+  "provenance": { "source": "Ideal matched attenuator", "verified": true }
+}

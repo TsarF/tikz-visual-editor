@@ -1,0 +1,34 @@
+{
+  "id": "tdk-dea165550bt-2322a1-h",
+  "name": "TDK DEA165550BT-2322A1-H 5.55 GHz LTCC BPF",
+  "manufacturer": "TDK",
+  "partNumber": "DEA165550BT-2322A1-H",
+  "category": "filter",
+  "description": "5150-5950 MHz multilayer LTCC band-pass filter (DC-blocking, 1 W CW max) with digitized typical S21 Touchstone data.",
+  "datasheetUrl": "https://product.tdk.com/en/search/rf/rf/bpf/info?part_no=DEA165550BT-2322A1-H",
+  "frequencyRangeHz": [5.15e9, 5.95e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "bandpass",
+      "topology": "chebyshev1",
+      "order": 5,
+      "fLowHz": 5.15e9,
+      "fHighHz": 5.95e9,
+      "rippleDb": 0.3,
+      "insertionLossDb": 1.05,
+      "returnLossDb": 14.0
+    }
+  },
+  "sParams": {
+    "touchstonePath": "s-params/tdk-dea165550bt-2322a1-h.s2p",
+    "portOrder": ["in", "out"],
+    "z0Ohm": 50
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth/simulations/DEA165550BT-2322A1-H_S21_digitized.csv",
+    "verified": true,
+    "notes": "TDK DEA165550BT-2322A1-H datasheet Ver. 1.0 p. 4 typical S21 curve digitized in FMCW-5G-Synth/simulations/DEA165550BT-2322A1-H_S21_digitized.csv (1.03 dB @ 5.8 GHz, 24 dB @ 4.5 GHz LO, 46 dB @ 3.2 GHz image)."
+  }
+}

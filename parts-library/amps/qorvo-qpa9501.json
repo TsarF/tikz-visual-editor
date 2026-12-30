@@ -1,0 +1,33 @@
+{
+  "id": "qorvo-qpa9501",
+  "name": "Qorvo QPA9501 5 GHz 3-Stage Power Amplifier",
+  "manufacturer": "Qorvo",
+  "partNumber": "QPA9501TR13",
+  "category": "amp",
+  "description": "4.9-5.9 GHz 3-stage power amplifier with integrated power detector (Vcc=5.0 V, QFN-20 4x4 mm).",
+  "datasheetUrl": "https://www.qorvo.com/products/p/QPA9501",
+  "frequencyRangeHz": [4.9e9, 5.9e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 31.7,
+      "nfDb": 7.0,
+      "p1dbOutDbm": 31.8,
+      "psatDbm": 33.8,
+      "oip3Dbm": 42.0,
+      "oip2Dbm": 55.0,
+      "amPmDegPerDb": 3.0,
+      "s11Db": -11.0,
+      "s22Db": -12.0,
+      "s12Db": -45.0,
+      "rappP": 3.0,
+      "delayS": 180e-12
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (Qorvo QPA9501 rev J & digitized +25 C gain curve)",
+    "verified": true,
+    "notes": "Qorvo QPA9501 rev J at 5.8 GHz, Vcc=5.0 V (+25 C digitized gain curve: 31.5-32.0 dB across 5.65-5.925 GHz, P1dB +31.8 dBm typ)."
+  }
+}

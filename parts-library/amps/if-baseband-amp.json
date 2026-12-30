@@ -1,0 +1,28 @@
+{
+  "id": "if-baseband-amp",
+  "name": "Low-Noise IF / Baseband Amplifier",
+  "manufacturer": "Generic",
+  "partNumber": "IF-AMP-20",
+  "category": "amp",
+  "description": "DC–100 MHz low-noise baseband gain block for radar beat-IF amplification.",
+  "frequencyRangeHz": [1e3, 100e6],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 20.0,
+      "nfDb": 2.5,
+      "p1dbOutDbm": 15.0,
+      "psatDbm": 17.0,
+      "oip3Dbm": 26.0,
+      "oip2Dbm": 40.0,
+      "amPmDegPerDb": 0.5,
+      "s11Db": -18.0,
+      "s22Db": -18.0,
+      "s12Db": -38.0,
+      "rappP": 3.0,
+      "delayS": 1.0e-9
+    }
+  },
+  "provenance": { "source": "Starter behavioral model", "verified": true }
+}

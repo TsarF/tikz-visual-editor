@@ -1,0 +1,27 @@
+{
+  "id": "ti-opa836-sallen-key-400khz",
+  "name": "TI OPA836 Sallen-Key LPF (398 kHz + Kickback RC)",
+  "manufacturer": "Texas Instruments",
+  "partNumber": "OPA836IRUNT",
+  "category": "filter",
+  "description": "Unity-gain 2nd-order Butterworth Sallen-Key anti-aliasing LPF (398 kHz) plus 33 Ohm / 680 pF ADS7056 kickback filter.",
+  "datasheetUrl": "https://www.ti.com/lit/ds/symlink/opa836.pdf",
+  "frequencyRangeHz": [0, 100e6],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "lowpass",
+      "topology": "butterworth",
+      "order": 2,
+      "cutoffHz": 398000,
+      "insertionLossDb": 0.1,
+      "returnLossDb": 20.0
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth/simulations/sallen_key/rx_if_sallen_key.cir",
+    "verified": true,
+    "notes": "TI OPA836IRUNT unity-gain 2nd-order Butterworth Sallen-Key LPF (R26=R27=1.27 kOhm, C77=470 pF, C76=220 pF) + 33 Ohm / 680 pF ADC kickback filter; ngspice verified -3 dB @ 398 kHz, -20.5 dB @ fs/2 (1.25 MHz), -32.9 dB @ fs (2.5 MHz)."
+  }
+}

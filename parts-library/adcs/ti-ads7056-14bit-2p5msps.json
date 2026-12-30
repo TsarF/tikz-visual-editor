@@ -1,0 +1,28 @@
+{
+  "id": "ti-ads7056-14bit-2p5msps",
+  "name": "TI ADS7056 14-Bit 2.5 MSPS SAR ADC",
+  "manufacturer": "Texas Instruments",
+  "partNumber": "ADS7056IRUGR",
+  "category": "adc",
+  "description": "14-bit 2.5 MSPS single-ended SAR ADC (AVDD=VREF=3.3 V, 60 MHz SPI, re-timed CS jitter ~2 ps rms).",
+  "datasheetUrl": "https://www.ti.com/lit/ds/symlink/ads7056.pdf",
+  "frequencyRangeHz": [0, 1.25e6],
+  "ports": ["in"],
+  "model": {
+    "kind": "adc",
+    "params": {
+      "sampleRateHz": 2.5e6,
+      "bits": 14,
+      "enob": 12.0,
+      "sfdrDb": 87.0,
+      "fullScaleDbm": 14.35,
+      "apertureJitterS": 2.0e-12,
+      "inputReturnLossDb": 20.0
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (TI ADS7056 datasheet SBAS769 & schematic)",
+    "verified": true,
+    "notes": "TI ADS7056IRUGR 14-bit 2.5 MSPS SAR ADC (AVDD=VREF=3.3 V from REF1933 => 3.3 Vpp = +14.35 dBm re 50 Ohm, mid-scale 1.65 V IF_VCM; CS re-timed by U20 74LVC1G80 on 25 MHz XIN => ~2 ps rms jitter; PIO Mode B 2.5 MSPS / Mode A 2.27 MSPS)."
+  }
+}

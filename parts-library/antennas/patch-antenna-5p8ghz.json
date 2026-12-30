@@ -1,0 +1,19 @@
+{
+  "id": "patch-antenna-5p8ghz",
+  "name": "5.8 GHz Patch Antenna (8 dBi)",
+  "manufacturer": "Generic",
+  "partNumber": "ANT-PATCH-5P8G",
+  "category": "antenna",
+  "description": "Directional 8 dBi 5.6–6.1 GHz patch antenna.",
+  "frequencyRangeHz": [5.4e9, 6.2e9],
+  "ports": ["rf"],
+  "model": {
+    "kind": "antenna",
+    "params": {
+      "gainDbi": 8.0,
+      "returnLossDb": 15.0,
+      "efficiencyDb": -0.5
+    }
+  },
+  "provenance": { "source": "Starter antenna model", "verified": true }
+}

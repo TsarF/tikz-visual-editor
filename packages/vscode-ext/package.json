@@ -1,0 +1,75 @@
+{
+  "name": "tikz-visual-editor",
+  "displayName": "Visual TikZ Studio (Block Diagrams & LLM Co-Design)",
+  "description": "Visual two-way TikZ block-diagram & architecture editor with KaTeX math, standalone TeX preview, and bidirectional LLM System Explainer / Topological DSL.",
+  "version": "0.1.0",
+  "publisher": "tikz-studio",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Programming Languages",
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:latex",
+    "onLanguage:tex",
+    "onLanguage:tikz",
+    "onCustomEditor:tikzStudio.canvasEditor"
+  ],
+  "main": "./dist/extension.cjs",
+  "contributes": {
+    "languages": [
+      {
+        "id": "tikz",
+        "aliases": ["TikZ Diagram", "tikz"],
+        "extensions": [".tikz"]
+      }
+    ],
+    "customEditors": [
+      {
+        "viewType": "tikzStudio.canvasEditor",
+        "displayName": "Visual TikZ Studio",
+        "selector": [
+          {
+            "filenamePattern": "*.tikz"
+          }
+        ],
+        "priority": "default"
+      }
+    ],
+    "commands": [
+      {
+        "command": "tikzStudio.openInlineBlock",
+        "title": "TikZ Studio: Edit TikZ Block Visually"
+      },
+      {
+        "command": "tikzStudio.insertDiagramInTex",
+        "title": "TikZ Studio: Insert New Visual TikZ Diagram"
+      },
+      {
+        "command": "tikzStudio.extractSharedPreamble",
+        "title": "TikZ Studio: Extract Diagram Styles to Shared Preamble"
+      },
+      {
+        "command": "tikzStudio.copyRequiredLibraries",
+        "title": "TikZ Studio: Copy Required \\usetikzlibrary Preamble"
+      },
+      {
+        "command": "tikzStudio.exportSystemExplainer",
+        "title": "TikZ Studio: Export LLM System Explainer (Markdown)"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "dependencies": {
+    "@tikz-studio/node-services": "0.1.0",
+    "@tikz-studio/tikz-core": "0.1.0"
+  },
+  "devDependencies": {
+    "@types/vscode": "^1.90.0"
+  }
+}

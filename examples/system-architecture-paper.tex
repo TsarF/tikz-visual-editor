@@ -1,0 +1,82 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath,amssymb}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, calc, decorations.pathreplacing, fit, positioning, shapes.geometric}
+
+% Custom macro automatically detected by Visual TikZ Studio's preamble scanner
+\newcommand{\tf}[2]{\frac{#1}{#2}}
+
+\title{Control \& System Architecture Paper}
+\author{Visual TikZ Studio Demo}
+
+\begin{document}
+\maketitle
+
+\section{Cascade Attitude Controller}
+Click the \emph{Edit Visually in TikZ Studio} CodeLens in VS Code---or open this file in the standalone Electron Workbench---to edit Figure~\ref{fig:cascade} visually.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    >=Latex,
+    sumcross/.style={draw, circle, thick, minimum size=0.75cm, inner sep=0pt, path picture={
+        \draw[thin] (path picture bounding box.south west) -- (path picture bounding box.north east);
+        \draw[thin] (path picture bounding box.north west) -- (path picture bounding box.south east);
+      }},
+    gain/.style={draw, isosceles triangle, isosceles triangle apex angle=60, shape border rotate=0, thick, minimum height=0.9cm, minimum width=0.9cm, inner sep=1pt, align=center},
+    block/.style={draw, rectangle, thick, minimum height=1.0cm, minimum width=1.5cm, align=center},
+    branch/.style={fill, circle, inner sep=0pt, minimum size=3.8pt}
+  ]
+    % @diagram-doc: {"role":"Quadrotor pitch attitude loop","module":"flight_ctrl/attitude/"}
+    \node (ref) at (0, 0) {$\theta_{\mathrm{ref}}$};
+    \node[sumcross, minimum width=0.75cm, minimum height=0.75cm, label={[font=\tiny, anchor=center, xshift=-5.5pt]center:$+$}, label={[font=\tiny, anchor=center, yshift=-5.5pt]center:$-$}] (sum1) at (1.5, 0) {};
+    % @doc Kp: {"role":"Proportional attitude gain","module":"flight_ctrl/attitude/p_gain.cpp"}
+    \node[gain, fill=blue!10] (Kp) at (3.25, 0) {$K_p$};
+    % @doc Gp: {"role":"Rigid-body pitch dynamics","module":"sim/quad_dynamics.py"}
+    \node[block, fill=green!10] (Gp) at (5.5, 0) {$\tf{\omega_n^2}{s(s + 2\zeta\omega_n)}$};
+    \node[branch] (tap1) at (7.25, 0) {};
+    \node (out) at (8.5, 0) {$\theta$};
+
+    \draw[->, thick] (ref.east) -- (sum1.west);
+    \draw[->, thick] (sum1.east) -- (Kp.west);
+    \draw[->, thick] (Kp.east) -- (Gp.west);
+    \draw[thick] (Gp.east) -- (tap1);
+    \draw[->, thick] (tap1) -- (out.west);
+    \draw[->, thick] (tap1) -- (7.25, -1.25) -| (sum1.south);
+  \end{tikzpicture}
+  \caption{Cascade Attitude Control Loop using custom preamble macro}
+  \label{fig:cascade}
+\end{figure}
+
+\section{Telemetry Ingestion Architecture}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    >=Latex,
+    rblock/.style={draw, rectangle, rounded corners=4pt, thick, minimum height=1.0cm, minimum width=1.6cm, align=center},
+    decision/.style={draw, diamond, aspect=1.6, thick, minimum width=1.6cm, minimum height=1.0cm, inner sep=2pt, align=center},
+    storage/.style={draw, cylinder, shape border rotate=90, aspect=0.25, thick, minimum height=1.1cm, minimum width=1.2cm, align=center},
+    subsystem/.style={draw, dashed, rounded corners=3pt, inner sep=9pt, thick, draw=black!65}
+  ]
+    % @diagram-doc: {"role":"Real-time telemetry ingestion and anomaly alerting pipeline","module":"services/telemetry/"}
+    % @doc gw: {"role":"gRPC edge gateway","contract":"TelemetryFrame protobuf","module":"services/gateway/main.go"}
+    \node[rblock, fill=blue!10] (gw) at (0, 0) {Edge\\Gateway};
+    % @doc chk: {"role":"Threshold & schema validator","contract":"ValidFrame | AlertEvent","module":"services/validator/rules.rs"}
+    \node[decision, fill=yellow!18] (chk) at (3, 0) {Valid?};
+    % @doc db: {"role":"Time-series ring store","module":"services/storage/tsdb.rs"}
+    \node[storage, fill=green!10] (db) at (6, 0) {TSDB};
+    % @doc dlq: {"role":"Dead-letter alert queue","module":"services/alerts/dlq.rs"}
+    \node[rblock, fill=red!10] (dlq) at (5.75, -1.75) {Alert\\Queue};
+
+    \node[subsystem, fit=(chk)(db), label=above:{\footnotesize Core Processing Worker}] (core_grp) {};
+
+    \draw[->, thick] (gw.east) -- (chk.west);
+    \draw[->, thick] (chk.east) -- node[midway, above] {\scriptsize yes} (db.west);
+    \draw[->, thick] (chk.south) |- node[pos=0.25, left] {\scriptsize no} (dlq.west);
+  \end{tikzpicture}
+  \caption{Event-Driven Telemetry Architecture}
+  \label{fig:telemetry}
+\end{figure}
+
+\end{document}

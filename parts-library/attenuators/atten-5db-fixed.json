@@ -1,0 +1,22 @@
+{
+  "id": "atten-5db-fixed",
+  "name": "5 dB Fixed Pi Attenuator (178/30.1/178 Ohm)",
+  "manufacturer": "Generic / YAGEO 0402",
+  "partNumber": "PI-ATTEN-5DB",
+  "category": "attenuator",
+  "description": "50 Ohm thin-film 0402 pi attenuator pad between TX mixer RF port and FL1 DEA165550BT BPF.",
+  "frequencyRangeHz": [0, 12.0e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "attenuator",
+    "params": {
+      "attenuationDb": 5.0,
+      "returnLossDb": 26.0
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth schematic (R40/R41/R42)",
+    "verified": true,
+    "notes": "50 Ohm thin-film 0402 pi pad (R40=178 Ohm, R41=30.1 Ohm, R42=178 Ohm; exact 4.98 dB loss) between U6 SIM-83+ RF port and FL1 DEA165550BT."
+  }
+}

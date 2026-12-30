@@ -1,0 +1,34 @@
+{
+  "id": "lna-5ghz-low-noise",
+  "name": "5 GHz Low-Noise Amplifier (LNA)",
+  "manufacturer": "Generic",
+  "partNumber": "LNA-5G-18",
+  "category": "amp",
+  "description": "18 dB gain, 1.4 dB NF 5–6 GHz LNA with 4-parameter noise wave model.",
+  "frequencyRangeHz": [4.5e9, 6.5e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 18.0,
+      "nfDb": 1.4,
+      "p1dbOutDbm": 14.0,
+      "psatDbm": 16.0,
+      "oip3Dbm": 28.0,
+      "oip2Dbm": 42.0,
+      "amPmDegPerDb": 1.2,
+      "s11Db": -14.0,
+      "s22Db": -15.0,
+      "s12Db": -32.0,
+      "rappP": 2.5,
+      "delayS": 0.15e-9,
+      "noiseParams": {
+        "fMinDb": 1.1,
+        "gammaOptMag": 0.28,
+        "gammaOptDeg": 145.0,
+        "rnOhm": 12.0
+      }
+    }
+  },
+  "provenance": { "source": "Starter behavioral model", "verified": true }
+}

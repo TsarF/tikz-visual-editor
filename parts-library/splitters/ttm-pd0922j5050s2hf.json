@@ -1,0 +1,24 @@
+{
+  "id": "ttm-pd0922j5050s2hf",
+  "name": "TTM PD0922J5050S2HF 2-Way Wilkinson Splitter",
+  "manufacturer": "TTM Technologies",
+  "partNumber": "PD0922J5050S2HF",
+  "category": "splitter",
+  "description": "950-2150 MHz 0805 2-way 0-deg Wilkinson power divider with external 100 Ohm isolation resistor.",
+  "datasheetUrl": "https://datasheet.sic-components.com/PD0922J5050S2HF_97_D.pdf",
+  "frequencyRangeHz": [950e6, 2150e6],
+  "ports": ["in", "out1", "out2"],
+  "model": {
+    "kind": "splitter",
+    "params": {
+      "insertionLossDb": 3.5,
+      "isolationDb": 12.0,
+      "returnLossDb": 14.0
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (TTM/Anaren PD0922J5050S2HF datasheet rev D)",
+    "verified": true,
+    "notes": "TTM/Anaren Xinger 0805 2-way 0 deg Wilkinson divider (950-2150 MHz) with external 100 Ohm isolation resistor (R8/R13); 3.01 dB split + ~0.5 dB typ excess loss."
+  }
+}

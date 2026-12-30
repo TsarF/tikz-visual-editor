@@ -1,0 +1,23 @@
+{
+  "id": "lpf-5p2ghz-cheby5",
+  "name": "5.2 GHz 5th-Order Chebyshev LPF",
+  "manufacturer": "Generic",
+  "partNumber": "LPF-5P2G-C5",
+  "category": "filter",
+  "description": "Harmonic suppression LPF for 4.6 GHz fixed LO.",
+  "frequencyRangeHz": [0, 15e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "filter",
+    "params": {
+      "filterType": "lowpass",
+      "topology": "chebyshev1",
+      "order": 5,
+      "cutoffHz": 5.2e9,
+      "rippleDb": 0.5,
+      "insertionLossDb": 1.0,
+      "returnLossDb": 15.0
+    }
+  },
+  "provenance": { "source": "Analytical Chebyshev Type-I filter", "verified": true }
+}

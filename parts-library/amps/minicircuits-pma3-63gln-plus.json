@@ -1,0 +1,33 @@
+{
+  "id": "minicircuits-pma3-63gln-plus",
+  "name": "Mini-Circuits PMA3-63GLN+ Low-Noise Amplifier",
+  "manufacturer": "Mini-Circuits",
+  "partNumber": "PMA3-63GLN+",
+  "category": "amp",
+  "description": "1.8-6.0 GHz PHEMT MMIC low-noise high-gain amplifier (+5 V, 69 mA via bias-T choke).",
+  "datasheetUrl": "https://www.minicircuits.com/pdfs/PMA3-63GLN+.pdf",
+  "frequencyRangeHz": [1.8e9, 6.0e9],
+  "ports": ["in", "out"],
+  "model": {
+    "kind": "amp",
+    "params": {
+      "gainDb": 23.0,
+      "nfDb": 1.0,
+      "p1dbOutDbm": 11.0,
+      "psatDbm": 13.0,
+      "oip3Dbm": 24.0,
+      "oip2Dbm": 36.0,
+      "amPmDegPerDb": 1.0,
+      "s11Db": -11.0,
+      "s22Db": -11.0,
+      "s12Db": -30.0,
+      "rappP": 2.5,
+      "delayS": 65e-12
+    }
+  },
+  "provenance": {
+    "source": "FMCW-5G-Synth (Mini-Circuits PMA3-63GLN+ datasheet)",
+    "verified": true,
+    "notes": "Mini-Circuits PMA3-63GLN+ at 5.8 GHz, +5 V, 69 mA via 10 nH bias choke (29.7 dB / 0.6 dB NF @ 2 GHz, ~23 dB / 1.0 dB NF @ 5.8 GHz)."
+  }
+}

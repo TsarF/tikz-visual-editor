@@ -1,0 +1,29 @@
+{
+  "id": "pll-vco-1p25ghz-chirp",
+  "name": "1–1.5 GHz FMCW Chirp PLL/VCO",
+  "manufacturer": "Generic",
+  "partNumber": "PLL-CHIRP-1P25G",
+  "category": "source",
+  "description": "1.25 GHz center FMCW chirp synthesizer (500 MHz sweep in 100 us, S=5e12 Hz/s).",
+  "frequencyRangeHz": [1.0e9, 1.5e9],
+  "ports": ["out"],
+  "model": {
+    "kind": "source",
+    "params": {
+      "freqHz": 1.25e9,
+      "powerDbm": -10.0,
+      "outputReturnLossDb": 14.0,
+      "chirpBandwidthHz": 500e6,
+      "chirpDurationS": 100e-6,
+      "chirpSlopeHzPerS": 5.0e12,
+      "phaseNoise": [
+        [1e3, -82],
+        [10e3, -102],
+        [100e3, -118],
+        [1e6, -136],
+        [10e6, -150]
+      ]
+    }
+  },
+  "provenance": { "source": "Starter FMCW chirp source model", "verified": true }
+}

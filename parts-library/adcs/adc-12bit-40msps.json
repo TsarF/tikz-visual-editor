@@ -1,0 +1,23 @@
+{
+  "id": "adc-12bit-40msps",
+  "name": "12-bit 40 MSPS Beat-IF ADC",
+  "manufacturer": "Generic",
+  "partNumber": "ADC-12B-40M",
+  "category": "adc",
+  "description": "12-bit 40 MSPS baseband ADC with 10.8 ENOB, 76 dB SFDR, 150 fs jitter.",
+  "frequencyRangeHz": [0, 100e6],
+  "ports": ["in"],
+  "model": {
+    "kind": "adc",
+    "params": {
+      "sampleRateHz": 40e6,
+      "bits": 12,
+      "enob": 10.8,
+      "sfdrDb": 76.0,
+      "fullScaleDbm": 10.0,
+      "apertureJitterS": 150e-15,
+      "inputReturnLossDb": 16.0
+    }
+  },
+  "provenance": { "source": "Starter ADC model", "verified": true }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@tikz-studio/electron-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Standalone Figure-Centric .tex/.tikz Visual Workbench",
+  "main": "./dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "start": "node build.mjs && electron ."
+  },
+  "dependencies": {
+    "@tikz-studio/node-services": "0.1.0",
+    "@tikz-studio/tikz-core": "0.1.0",
+    "chokidar": "^4.0.3"
+  },
+  "devDependencies": {
+    "electron": "^33.3.1"
+  }
+}
