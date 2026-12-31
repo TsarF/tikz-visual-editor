@@ -10,6 +10,7 @@ BOLTZMANN_K = 1.380649e-23
 SPEED_OF_LIGHT = 299_792_458.0
 DEFAULT_Z0 = 50.0
 DEFAULT_TEMP_K = 290.0
+NOISE_REF_TEMP_K = 290.0  # IEEE reference temperature T0: noise figures are defined against it
 KTB_DBM_PER_HZ_290K = 10.0 * math.log10(BOLTZMANN_K * DEFAULT_TEMP_K * 1000.0)
 
 
@@ -114,18 +115,50 @@ def merge_lineage(
     return tuple(out)
 
 
+def positive_frequency(
+    freq_hz: float, wave: complex, lineage: tuple[SourcePathTerm, ...]
+) -> tuple[float, complex, tuple[SourcePathTerm, ...]]:
+    """
+    Express a mixing product at a positive frequency. A product such as RF - LO with RF < LO is
+    spectrally inverted, so its phase and every oscillator multiplier change sign with it.
+    """
+    if freq_hz >= 0:
+        return freq_hz, wave, lineage
+    return (
+        -freq_hz,
+        complex(wave).conjugate(),
+        tuple(SourcePathTerm(t.source_id, -t.mult, t.delay_s) for t in lineage),
+    )
+
+
 def tone_bucket_hz(freq_hz: float, tol_hz: float = 1.0) -> int:
     return int(round(abs(freq_hz) / max(tol_hz, 1e-3)))
 
 
+def lineage_signature(lineage: tuple[SourcePathTerm, ...]) -> tuple[tuple[str, float], ...]:
+    """Net multiplier per source, ignoring delay: tones that share it stay together over a sweep."""
+    net: dict[str, float] = {}
+    for t in lineage:
+        net[t.source_id] = net.get(t.source_id, 0.0) + t.mult
+    return tuple(sorted((sid, round(m, 6)) for sid, m in net.items() if abs(m) > 1e-9))
+
+
+def tone_key(tone: Tone, tol_hz: float = 1.0) -> tuple[int, tuple[tuple[str, float], ...]]:
+    """
+    Merge key. Two chirps that merely cross at the snapshot instant have different signatures
+    and must not be summed as if they were one tone.
+    """
+    return tone_bucket_hz(tone.freq_hz, tol_hz=tol_hz), lineage_signature(tone.lineage)
+
+
 def combine_tones(tones: list[Tone], floor_dbm: float = -160.0, tol_hz: float = 1.0) -> list[Tone]:
-    """Coherently sum tones at matching frequency buckets and prune below floor_dbm."""
-    buckets: dict[int, Tone] = {}
+    """Coherently sum tones with the same frequency and oscillator lineage; prune below floor_dbm."""
+    buckets: dict[tuple[int, tuple[tuple[str, float], ...]], Tone] = {}
     for t in tones:
         if t.power_dbm < floor_dbm - 20.0:
             continue
         f_abs = abs(t.freq_hz)
-        key = tone_bucket_hz(f_abs, tol_hz=tol_hz)
+        key = tone_key(t, tol_hz=tol_hz)
         if key not in buckets:
             buckets[key] = Tone(
                 freq_hz=f_abs,
@@ -200,4 +233,7 @@ class RfNetlist:
     )
     wireless_links: list[dict[str, Any]] = field(default_factory=list)
     sweep: dict[str, Any] = field(default_factory=lambda: {"mode": "single"})
+    chirps: dict[str, Any] = field(default_factory=dict)  # source node id -> ChirpSpec
+    source_slopes: dict[str, float] = field(default_factory=dict)  # Hz/s at the snapshot
+    snapshot_s: float = 0.0
     warnings: list[dict[str, Any]] = field(default_factory=list)

@@ -1727,6 +1727,7 @@ export const useEditorStore = create<EditorState>((set, get) => ({
         domain: prev?.domain ?? 'rf',
         ...prev,
         touchstonePath: relativePath,
+        useTouchstone: undefined,
       }));
     } else if (target === 'phase_noise_csv') {
       state.updateNodeSim(nodeId, (prev) => ({

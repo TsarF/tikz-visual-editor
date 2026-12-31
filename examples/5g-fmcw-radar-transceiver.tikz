@@ -118,7 +118,7 @@
   gain/.style={draw, isosceles triangle, isosceles triangle apex angle=60, shape border rotate=0, thick, minimum height=0.9cm, minimum width=0.9cm, inner sep=1pt, align=center}
 ]
   % @diagram-doc: {"role":"5GHz / FMCW Radar Homodyne Transceiver","contract":"SPI Chirp Trigger -> Range-Doppler FFT Baseband","module":"hw/radar_5ghz/"}
-  % @diagram-sim: {"schemaVersion":1,"activeDomain":"rf","rf":{"z0Ohm":50,"temperatureK":290,"bandwidthHz":1000000,"maxHarmonicOrder":3,"maxImOrder":3,"maxMixerOrderM":3,"maxMixerOrderN":3,"spurFloorDbm":-145,"phaseNoiseOffsetsHz":[100,1000,10000,100000,1000000,10000000],"wirelessLinks":[{"id":"target1","name":"50m Target","txNodeId":"ant1","rxNodeId":"ant2","mode":"radar_target","rangeM":50,"rcsM2":2,"velocityMps":10,"chirpSlopeHzPerS":5000000000000}],"sweep":{"mode":"single"}}}
+  % @diagram-sim: {"schemaVersion":1,"activeDomain":"rf","rf":{"z0Ohm":50,"temperatureK":290,"bandwidthHz":1000000,"maxHarmonicOrder":3,"maxImOrder":3,"maxMixerOrderM":3,"maxMixerOrderN":3,"spurFloorDbm":-145,"phaseNoiseOffsetsHz":[100,1000,10000,100000,1000000,10000000],"wirelessLinks":[{"id":"target1","name":"50m Target","txNodeId":"ant1","rxNodeId":"ant2","mode":"radar_target","rangeM":50,"rcsM2":2,"velocityMps":10}],"sweep":{"mode":"single"}}}
   % @doc mcu: {"role":"RP2350 dual-core DSP & range-FFT controller","contract":"SPI + PIO high-speed capture","module":"firmware/rp2350/"}
   \node[rblock, fill=blue!10, minimum width=2.75cm, minimum height=1.25cm, text width=2.516cm] (mcu) at (6, -1) {MCU (RP$2350$)};
   % @doc adc1: {"role":"40 MSPS 12-bit Beat-IF ADC"}

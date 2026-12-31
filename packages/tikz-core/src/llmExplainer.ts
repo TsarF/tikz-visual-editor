@@ -165,7 +165,9 @@ export function exportSystemExplainerMarkdown(
                   `\`${l.id}\` (${l.txNodeId} → ${l.rxNodeId}, ${l.mode}${
                     l.mode === 'radar_target'
                       ? `, R=${l.rangeM}m, RCS=${l.rcsM2 ?? 1}m², v=${l.velocityMps ?? 0}m/s`
-                      : `, d=${l.distanceM}m`
+                      : l.mode === 'isolation'
+                        ? `, isolation=${l.isolationDb}dB`
+                        : `, d=${l.distanceM}m`
                   })`
               )
               .join('; ')}`

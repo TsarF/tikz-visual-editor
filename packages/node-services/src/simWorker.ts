@@ -55,6 +55,8 @@ export interface SimTone {
   category: string;
   provenance: string;
   lineage: Array<{ sourceId: string; mult: number; delayS: number }>;
+  /** Residual sweep rate at the snapshot; 0 for a steady tone. */
+  slopeHzPerS?: number;
   snrDb: number;
   counts?: number;
 }
@@ -103,6 +105,8 @@ export interface SimCascadeRow {
   pOutDbm: number;
   oip3Dbm?: number;
   compressionDb?: number;
+  /** Source or receive antenna this path starts from; cumulative values restart there. */
+  origin?: string;
   cumGainDb: number;
   cumNfDb: number;
   vswr: number;
@@ -119,6 +123,18 @@ export interface SimRunResult {
   stageBadges?: Record<string, { metric: string; warnings: string[] }>;
   stageMetrics?: Record<string, Record<string, unknown>>;
   wirelessLinks?: Array<Record<string, unknown>>;
+  chirp?: {
+    snapshotS: number;
+    sources: Array<{
+      nodeId: string;
+      startHz: number;
+      stopHz: number;
+      rampS: number;
+      freqHz: number;
+      slopeHzPerS: number;
+      syncTo?: string | null;
+    }>;
+  } | null;
   sParams?: {
     freqsHz: number[];
     srcPort: string;
@@ -146,6 +162,9 @@ export interface SimRunResult {
     probeCount: number;
     cascadedGainDb: number;
     cascadedNfDb: number;
+    /** The path the two figures above describe. */
+    cascadeFrom?: string | null;
+    cascadeTo?: string | null;
     wirelessLinkCount: number;
   };
 }

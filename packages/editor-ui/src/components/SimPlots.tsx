@@ -734,6 +734,9 @@ export const AdcFftPlot: React.FC<{ probe: SimProbeUi }> = ({ probe }) => {
         </strong>
         <span className="rf-legend-item mono">fs={formatFreq(fft.sampleRateHz)}</span>
         <span className="rf-legend-item mono">
+          Capture: {+((fft.fftSize / fft.sampleRateHz) * 1e6).toPrecision(5)} µs
+        </span>
+        <span className="rf-legend-item mono">
           Peak: {fmtCounts(fft.peakCounts)} cts @ {formatFreq(fft.peakFreqHz)}
         </span>
         <span className="rf-legend-item mono">
@@ -904,18 +907,26 @@ export const CascadeWaterfall: React.FC<{ rows: SimCascadeRowUi[] }> = ({ rows }
   const yMax = Math.max(10, ...vals) + 5;
   const xStep = innerW / Math.max(rows.length, 1);
   const ty = (v: number) => pad.t + (1 - (v - yMin) / Math.max(yMax - yMin, 1)) * innerH;
+  // Lift the pen where a new signal path starts: totals restart at each source or RX antenna.
+  const trace = (value: (r: SimCascadeRowUi) => number) =>
+    rows
+      .map((r, i) => {
+        const cmd = i === 0 || r.origin !== rows[i - 1].origin ? 'M' : 'L';
+        return `${cmd} ${pad.l + (i + 0.5) * xStep} ${ty(value(r))}`;
+      })
+      .join(' ');
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="rf-plot-svg">
       <line x1={pad.l} y1={ty(0)} x2={W - pad.r} y2={ty(0)} stroke="#475569" strokeWidth={1} />
       <path
-        d={rows.map((r, i) => `${i === 0 ? 'M' : 'L'} ${pad.l + (i + 0.5) * xStep} ${ty(r.cumGainDb)}`).join(' ')}
+        d={trace((r) => r.cumGainDb)}
         fill="none"
         stroke="#38bdf8"
         strokeWidth={2}
       />
       <path
-        d={rows.map((r, i) => `${i === 0 ? 'M' : 'L'} ${pad.l + (i + 0.5) * xStep} ${ty(r.cumNfDb)}`).join(' ')}
+        d={trace((r) => r.cumNfDb)}
         fill="none"
         stroke="#f97316"
         strokeWidth={2}
@@ -923,7 +934,7 @@ export const CascadeWaterfall: React.FC<{ rows: SimCascadeRowUi[] }> = ({ rows }
       {rows.map((r, i) => {
         const cx = pad.l + (i + 0.5) * xStep;
         return (
-          <g key={r.nodeId}>
+          <g key={`${i}-${r.nodeId}`}>
             <circle cx={cx} cy={ty(r.cumGainDb)} r={3} fill="#38bdf8" />
             <circle cx={cx} cy={ty(r.cumNfDb)} r={3} fill="#f97316" />
             <text x={cx} y={H - 12} textAnchor="middle" fontSize={9.5} fill="#cbd5e1">

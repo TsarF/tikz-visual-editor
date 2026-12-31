@@ -13,7 +13,8 @@ from tikz_sim.parts_loader import PartsLibrary, find_default_parts_dir, validate
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 RADAR_TIKZ = REPO_ROOT / "examples" / "5g-fmcw-radar-transceiver.tikz"
-SYNTH_TIKZ = REPO_ROOT / "examples" / "fmcw-5g-synth.tikz"
+# Frozen copy: examples/fmcw-5g-synth.tikz is a working design that changes all the time.
+SYNTH_TIKZ = Path(__file__).parent / "fixtures" / "fmcw-5g-synth.tikz"
 
 
 def _minimal_parse_annotated_radar(path: Path) -> dict:
@@ -145,10 +146,8 @@ def test_warm_ndjson_worker_roundtrip() -> None:
 
 
 def test_fmcw_5g_synth_u12_beat_and_no_leak_double_count() -> None:
-    """Regression: 923.1 kHz beat tone reaches u12 IF, u29, u14, and u15 ADC; LO->IF leak is not doubled."""
-    synth_tikz = REPO_ROOT / "examples" / "fmcw-5g-synth.tikz"
-    if not synth_tikz.exists():
-        return
+    """Regression: 917.3 kHz beat tone reaches u12 IF, u29, u14, and u15 ADC; LO->IF leak is not doubled."""
+    synth_tikz = SYNTH_TIKZ
 
     import shutil
     node_bin = shutil.which("node") or r"C:\Users\Nikita\AppData\Local\Author Software\nvm\.nodejs\node.exe"
@@ -158,7 +157,7 @@ def test_fmcw_5g_synth_u12_beat_and_no_leak_double_count() -> None:
         f"import {{ parseTikzPicture }} from '{core_uri}'; "
         f"console.log(JSON.stringify(parseTikzPicture(fs.readFileSync('{synth_tikz.as_posix()}','utf8'))));"
     )
-    diag = json.loads(subprocess.check_output([node_bin, "--input-type=module", "-e", js], text=True))
+    diag = json.loads(subprocess.check_output([node_bin, "--input-type=module", "-e", js], text=True, encoding="utf-8"))
     parts_lib = PartsLibrary(find_default_parts_dir(str(REPO_ROOT)))
     res = run_rf_simulation(diag, parts_lib, diagram_dir=str(synth_tikz.parent))
     assert res["ok"] is True, res.get("error")
@@ -229,7 +228,7 @@ def test_fmcw_5g_synth_e2e_python() -> None:
     assert u12_metrics["loLow"] is False, f"u12 LO too low: {u12_metrics}"
     assert 5.0 <= u12_metrics["loPowerDbm"] <= 12.0, f"Unexpected u12 LO power: {u12_metrics['loPowerDbm']}"
 
-    # Radar target link: R=500m, v=150m/s, S=2.75e11 Hz/s -> f_beat ~ 923.1 kHz
+    # Radar target link: R=500m, v=0, S=2.75e11 Hz/s (275 MHz in 1 ms) -> f_beat ~ 917.3 kHz
     assert len(res["wirelessLinks"]) == 1
     link = res["wirelessLinks"][0]
     assert link["mode"] == "radar_target"

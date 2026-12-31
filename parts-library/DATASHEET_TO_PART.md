@@ -44,7 +44,6 @@ Use this guide to convert any RF component datasheet PDF (Mini-Circuits, Analog 
   "s11Db": -14.0,
   "s22Db": -15.0,
   "s12Db": -32.0,
-  "rappP": 2.5,
   "noiseParams": {
     "fMinDb": 1.1,
     "gammaOptMag": 0.28,
@@ -53,6 +52,8 @@ Use this guide to convert any RF component datasheet PDF (Mini-Circuits, Analog 
   }
 }
 ```
+Gain is compressed by exactly 1 dB at `p1dbOutDbm`; `p1dbOutDbm` and `psatDbm` together set the shape of the curve. If the datasheet gives no `psatDbm`, leave it out (it defaults to P1dB + 2 dB) or give a Rapp smoothness `rappP` to estimate it. `rappP` is ignored when `psatDbm` is present.
+
 Note: `noiseParams` is optional; when provided, the Bosma noise-wave solver computes exact mismatch-dependent $F(\Gamma_s)$.
 
 ### `mixer`
@@ -90,6 +91,8 @@ Note: `noiseParams` is optional; when provided, the Bosma noise-wave solver comp
   }
 }
 ```
+`nfDb` is the single-sideband NF at nominal LO drive. Leave it out for a passive mixer to use conversion loss + 0.5 dB. Extra loss from a weak LO raises NF by the same amount, and NF is never taken below the conversion loss. `iip2Dbm` / `iip3Dbm` also set two-tone IM2 / IM3.
+
 **Converting Mini-Circuits spur tables**: Datasheets tabulate spurious levels as `-dBc` below desired IF (e.g., `60` dBc down → enter `-60` under `"m,n"`).
 
 ### `filter`
@@ -104,7 +107,9 @@ Note: `noiseParams` is optional; when provided, the Bosma noise-wave solver comp
   "returnLossDb": 15.0
 }
 ```
-For `bandpass` / `bandstop`, specify `fLowHz` and `fHighHz` instead of `cutoffHz`. Supported `topology` values: `butterworth`, `chebyshev1`, `chebyshev2`, `elliptic`, `bessel`.
+For `bandpass` / `bandstop`, specify `fLowHz` and `fHighHz` instead of `cutoffHz`. Supported `topology` values: `butterworth`, `chebyshev1`, `chebyshev2`, `elliptic`, `bessel`. The cutoff is the passband edge: the −3 dB point for `butterworth`, `bessel` and `chebyshev2`, and the edge of the `rippleDb` band for `chebyshev1` and `elliptic`. Rolloff is set by `order` (1 to 12): 20 dB/decade per order. `stopbandDb` limits the rejection of `chebyshev2` and `elliptic`.
+
+If the part also has `sParams.touchstonePath`, the file is used and these values are ignored, unless a diagram node sets `useTouchstone: false` in its `% @sim` data. Fill them in to match the file as closely as you can, so that switching to the adjustable model starts from the real part.
 
 ### `source`
 ```json
@@ -112,8 +117,8 @@ For `bandpass` / `bandstop`, specify `fLowHz` and `fHighHz` instead of `cutoffHz
   "freqHz": 1.25e9,
   "powerDbm": 7.0,
   "outputReturnLossDb": 14.0,
-  "chirpBandwidthHz": 500e6,
-  "chirpDurationS": 100e-6,
+  "chirp": { "startHz": 1.0e9, "stopHz": 1.5e9, "rampS": 100e-6 },
+  "loopBandwidthHz": 300e3,
   "phaseNoise": [
     [1e3, -82],
     [10e3, -102],
@@ -123,6 +128,13 @@ For `bandpass` / `bandstop`, specify `fLowHz` and `fHighHz` instead of `cutoffHz
   ]
 }
 ```
+`chirp` is only for sources that sweep. It holds the part's default ramp; a diagram node can override any single field (for example only `rampS`). **Do not store a slope**: it is always `(stopHz - startHz) / rampS`. Set `stopHz` below `startHz` for a down-chirp. Optional fields: `idleS`, `startDelayS`, `shape` (`sawtooth` or `triangle`).
+
+Hardware limits, all optional; the simulator warns when a chirp exceeds them:
+- top-level `frequencyRangeHz` — VCO tuning range
+- `loopBandwidthHz` — PLL loop bandwidth (warns if a ramp is under ten loop time constants)
+- `maxChirpSlopeHzPerS` — fastest ramp, only if the datasheet states one
+
 Alternatively, supply `leeson: { f0Hz, qLoaded, noiseFloorDbcHz, flickerCornerHz, fDb }`.
 
 ### `coupler`
@@ -155,6 +167,7 @@ Alternatively, supply `leeson: { f0Hz, qLoaded, noiseFloorDbcHz, flickerCornerHz
   "inputReturnLossDb": 14.0
 }
 ```
+`fftSize` (optional, default 4096) is the number of samples captured for the FFT, from 16 to 1048576; it need not be a power of two. Capture time is `fftSize / sampleRateHz`. It is a setting of the design rather than the chip, so set it on the diagram node, not in the part.
 
 ## 4. Validation Checklist & Commands
 

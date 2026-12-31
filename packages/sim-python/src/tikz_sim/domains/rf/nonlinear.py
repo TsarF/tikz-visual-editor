@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import cmath
 import math
+from functools import lru_cache
 from typing import Any
 
 from .models import (
@@ -13,8 +15,32 @@ from .models import (
     dbm_to_wave_amp,
     lin_pow_to_db,
     merge_lineage,
+    positive_frequency,
     watts_to_dbm,
 )
+
+
+@lru_cache(maxsize=256)
+def rapp_exponent(p1db_out_dbm: float, psat_dbm: float) -> float:
+    """
+    Rapp smoothness p for which gain is compressed by exactly 1 dB at the datasheet P1dB:
+    solves 1 + r^(2p) = 10^(p/10) with r^2 = 10^((P1dB + 1 - Psat) / 10).
+    """
+    r2 = 10.0 ** ((p1db_out_dbm + 1.0 - psat_dbm) / 10.0)
+    lo, hi = 1e-3, 50.0
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if 1.0 + r2 ** mid > 10.0 ** (mid / 10.0):
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def psat_from_rapp(p1db_out_dbm: float, rapp_p: float) -> float:
+    """Psat implied by P1dB and a given Rapp smoothness (inverse of rapp_exponent)."""
+    p = max(0.5, min(rapp_p, 8.0))
+    return p1db_out_dbm + 1.0 - (10.0 / p) * math.log10(10.0 ** (p / 10.0) - 1.0)
 
 
 def compute_rapp_compression(
@@ -22,11 +48,12 @@ def compute_rapp_compression(
     gain_db: float,
     p1db_out_dbm: float,
     psat_dbm: float,
-    rapp_p: float = 2.5,
+    rapp_p: float | None = None,
     am_pm_deg_per_db: float = 0.0,
 ) -> tuple[float, float, float]:
     """
     Compute effective large-signal power gain compression using the smooth Rapp model.
+    The smoothness is derived so compression is exactly 1 dB at P1dB; pass rapp_p to override it.
     Returns (effective_voltage_gain_ratio, compression_db, am_pm_phase_rad).
     """
     g0_pow = db_to_lin_pow(gain_db)
@@ -39,8 +66,7 @@ def compute_rapp_compression(
     v_sat = dbm_to_wave_amp(psat_eff_dbm)
     v_lin = math.sqrt(p_lin_out_w)
 
-    # Smoothness parameter calibrated so compression matches near P1dB while respecting psat
-    p = max(1.0, min(rapp_p, 8.0))
+    p = rapp_exponent(p1db_out_dbm, psat_eff_dbm) if rapp_p is None else max(0.5, min(rapp_p, 8.0))
     ratio = v_lin / max(v_sat, 1e-15)
     denom = (1.0 + (ratio ** (2.0 * p))) ** (1.0 / (2.0 * p))
     v_out = v_lin / denom
@@ -62,13 +88,21 @@ def process_amp_nonlinear(
     Apply multi-tone RMS-driven Rapp AM-AM/AM-PM compression and generate
     harmonics (2f, 3f, ...) & intermodulation products (IM2, IM3) calibrated to
     datasheet OIP2 / OIP3.
+
+    P1dB and Psat fix the Rapp curve. `rappP` is only used to estimate Psat when that is missing.
+    Products carry the phase of the tones that made them (2*phi, 2*phi1 - phi2, ...); third-order
+    ones are in antiphase because the cubic term of a compressing amplifier is negative.
     """
     gain_db = float(params.get("gainDb", 15.0))
     p1db_out_dbm = float(params.get("p1dbOutDbm", 20.0))
-    psat_dbm = float(params.get("psatDbm", p1db_out_dbm + 2.0))
+    if params.get("psatDbm") is not None:
+        psat_dbm = float(params["psatDbm"])
+    elif params.get("rappP") is not None:
+        psat_dbm = psat_from_rapp(p1db_out_dbm, float(params["rappP"]))
+    else:
+        psat_dbm = p1db_out_dbm + 2.0
     oip3_dbm = float(params.get("oip3Dbm", p1db_out_dbm + 10.0))
     oip2_dbm = float(params.get("oip2Dbm", oip3_dbm + 14.0))
-    rapp_p = float(params.get("rappP", 2.5))
     am_pm_deg_per_db = float(params.get("amPmDegPerDb", 0.0))
     delay_s = float(params.get("delayS", 0.0))
 
@@ -79,15 +113,17 @@ def process_amp_nonlinear(
         gain_db=gain_db,
         p1db_out_dbm=p1db_out_dbm,
         psat_dbm=psat_dbm,
-        rapp_p=rapp_p,
         am_pm_deg_per_db=am_pm_deg_per_db,
     )
     comp_factor = (g_eff_mag / g0_mag) * complex(math.cos(am_pm_rad), math.sin(am_pm_rad))
 
+    def product_wave(p_dbm: float, phase_rad: float, f_signed_hz: float) -> complex:
+        return cmath.rect(dbm_to_wave_amp(p_dbm), phase_rad - 2.0 * math.pi * f_signed_hz * delay_s)
+
     out_tones: list[Tone] = []
     # Fundamental / existing tones scaled by gain & shared multi-tone compression
     for t in input_tones:
-        out_wave = t.wave * g0_mag * comp_factor
+        out_wave = t.wave * g0_mag * comp_factor * cmath.exp(-2j * math.pi * t.freq_hz * delay_s)
         out_tones.append(
             Tone(
                 freq_hz=t.freq_hz,
@@ -113,7 +149,7 @@ def process_amp_nonlinear(
                 out_tones.append(
                     Tone(
                         freq_hz=2.0 * t.freq_hz,
-                        wave=dbm_to_wave_amp(p_h2_dbm) * complex(1.0, 0.0),
+                        wave=product_wave(p_h2_dbm, 2.0 * cmath.phase(t.wave), 2.0 * t.freq_hz),
                         category="harmonic",
                         provenance=f"{node_id} 2×{t.freq_hz/1e6:.3f}MHz",
                         lineage=merge_lineage(t.with_shift(delay_s), 2.0, (), 0.0),
@@ -126,7 +162,7 @@ def process_amp_nonlinear(
                     out_tones.append(
                         Tone(
                             freq_hz=3.0 * t.freq_hz,
-                            wave=dbm_to_wave_amp(p_h3_dbm) * complex(1.0, 0.0),
+                            wave=product_wave(p_h3_dbm, 3.0 * cmath.phase(t.wave) + math.pi, 3.0 * t.freq_hz),
                             category="harmonic",
                             provenance=f"{node_id} 3×{t.freq_hz/1e6:.3f}MHz",
                             lineage=merge_lineage(t.with_shift(delay_s), 3.0, (), 0.0),
@@ -143,43 +179,53 @@ def process_amp_nonlinear(
                 # IM2: f1 + f2 and |f1 - f2|
                 p_im2 = min(psat_dbm - 6.0, p1_out + p2_out - oip2_dbm)
                 if p_im2 >= floor_dbm:
-                    for sgn, f_im, label in (
+                    for sgn, f_signed, label in (
                         (1.0, t1.freq_hz + t2.freq_hz, "f1+f2"),
-                        (-1.0, abs(t1.freq_hz - t2.freq_hz), "|f1-f2|"),
+                        (-1.0, t1.freq_hz - t2.freq_hz, "|f1-f2|"),
                     ):
-                        if f_im > 0:
+                        if f_signed != 0:
+                            f_im, w_im, lineage = positive_frequency(
+                                f_signed,
+                                product_wave(p_im2, cmath.phase(t1.wave) + sgn * cmath.phase(t2.wave), f_signed),
+                                merge_lineage(t1.with_shift(delay_s), 1.0, t2.with_shift(delay_s), sgn),
+                            )
                             out_tones.append(
                                 Tone(
                                     freq_hz=f_im,
-                                    wave=dbm_to_wave_amp(p_im2),
+                                    wave=w_im,
                                     category="im",
                                     provenance=f"{node_id} IM2 ({label})",
-                                    lineage=merge_lineage(
-                                        t1.with_shift(delay_s), 1.0, t2.with_shift(delay_s), sgn
-                                    ),
+                                    lineage=lineage,
                                 )
                             )
                 # IM3: exact +3 dB/dB slope: P_IM3(2f1-f2) = 2*P1_out + P2_out - 2*OIP3
                 if max_im_order >= 3:
                     candidates = (
-                        (2.0, -1.0, abs(2.0 * t1.freq_hz - t2.freq_hz), 2.0 * p1_out + p2_out - 2.0 * oip3_dbm, "2f1-f2"),
-                        (-1.0, 2.0, abs(2.0 * t2.freq_hz - t1.freq_hz), 2.0 * p2_out + p1_out - 2.0 * oip3_dbm, "2f2-f1"),
+                        (2.0, -1.0, 2.0 * t1.freq_hz - t2.freq_hz, 2.0 * p1_out + p2_out - 2.0 * oip3_dbm, "2f1-f2"),
+                        (-1.0, 2.0, 2.0 * t2.freq_hz - t1.freq_hz, 2.0 * p2_out + p1_out - 2.0 * oip3_dbm, "2f2-f1"),
                         (2.0, 1.0, 2.0 * t1.freq_hz + t2.freq_hz, 2.0 * p1_out + p2_out - 2.0 * oip3_dbm, "2f1+f2"),
                         (1.0, 2.0, 2.0 * t2.freq_hz + t1.freq_hz, 2.0 * p2_out + p1_out - 2.0 * oip3_dbm, "2f2+f1"),
                     )
-                    for m1, m2, f_im, p_im3_raw, label in candidates:
+                    for m1, m2, f_signed, p_im3_raw, label in candidates:
                         # Clamp only when deeply compressed well past saturation
                         p_im3 = min(psat_dbm - 6.0, p_im3_raw) if comp_db > 3.0 else p_im3_raw
-                        if f_im > 0 and p_im3 >= floor_dbm:
+                        if f_signed != 0 and p_im3 >= floor_dbm:
+                            f_im, w_im, lineage = positive_frequency(
+                                f_signed,
+                                product_wave(
+                                    p_im3,
+                                    m1 * cmath.phase(t1.wave) + m2 * cmath.phase(t2.wave) + math.pi,
+                                    f_signed,
+                                ),
+                                merge_lineage(t1.with_shift(delay_s), m1, t2.with_shift(delay_s), m2),
+                            )
                             out_tones.append(
                                 Tone(
                                     freq_hz=f_im,
-                                    wave=dbm_to_wave_amp(p_im3),
+                                    wave=w_im,
                                     category="im",
                                     provenance=f"{node_id} IM3 ({label})",
-                                    lineage=merge_lineage(
-                                        t1.with_shift(delay_s), m1, t2.with_shift(delay_s), m2
-                                    ),
+                                    lineage=lineage,
                                 )
                             )
 

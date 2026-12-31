@@ -7,6 +7,7 @@ import {
   getEffectiveRfModel,
   getNodeConnectedEndpoints,
   getRfPortSpec,
+  nextWirelessLinkId,
   validateDiagramSim,
 } from '@tikz-studio/tikz-core';
 import {
@@ -20,6 +21,11 @@ import {
 } from 'lucide-react';
 import { getHostBridge } from '../bridge/hostBridge.js';
 import { useEditorStore } from '../store/editorStore.js';
+import { AdcCaptureFields } from './AdcCaptureFields.js';
+import { AntennaIsolation } from './AntennaIsolation.js';
+import { ChirpEditor, chirpRampS, effectiveChirp } from './ChirpEditor.js';
+import { FilterFields } from './FilterFields.js';
+import { NumField } from './NumField.js';
 
 export const SimInspector: React.FC = () => {
   const {
@@ -30,6 +36,7 @@ export const SimInspector: React.FC = () => {
     simValidation,
     simActiveProbe,
     simPinnedProbes,
+    simResult,
     updateNodeSim,
     updateEdgeSim,
     updateDiagramSim,
@@ -279,31 +286,34 @@ export const SimInspector: React.FC = () => {
           <div className="panel-section">
             <div className="section-title">Parameter Overrides</div>
             {model === 'source' && (
+              <ChirpEditor
+                key={singleNode.id}
+                node={singleNode}
+                otherSources={diagram.nodes.filter(
+                  (n) => n.id !== singleNode.id && getEffectiveRfModel(n) === 'source'
+                )}
+              />
+            )}
+            {model === 'source' && (
               <div className="row-2col">
-                <div>
-                  <label className="field-label">Freq (GHz)</label>
-                  <input
-                    type="number"
-                    step={0.05}
-                    className="text-input mono"
-                    value={
-                      params.freqHz !== undefined
-                        ? Number(params.freqHz) / 1e9
-                        : ''
-                    }
+                {!effectiveChirp(singleNode, simPartsLibrary) && (
+                  <NumField
+                    key={`${singleNode.id}-freq`}
+                    label="Freq (GHz)"
+                    value={params.freqHz as number | undefined}
+                    scale={1e9}
                     placeholder="part"
-                    onChange={(e) =>
+                    clearable
+                    isValid={(v) => v > 0}
+                    onCommit={(v) =>
                       updateNodeSim(singleNode.id, (prev) => ({
                         domain: prev?.domain ?? 'rf',
                         ...prev,
-                        params: {
-                          ...(prev?.params ?? {}),
-                          freqHz: e.target.value ? Number(e.target.value) * 1e9 : undefined,
-                        },
+                        params: { ...(prev?.params ?? {}), freqHz: v },
                       }))
                     }
                   />
-                </div>
+                )}
                 <div>
                   <label className="field-label">Power (dBm)</label>
                   <input
@@ -435,6 +445,12 @@ export const SimInspector: React.FC = () => {
               </div>
             )}
 
+            {model === 'filter' && (
+              <FilterFields key={`${singleNode.id}-${sim?.partId ?? ''}`} node={singleNode} />
+            )}
+
+            {model === 'adc' && <AdcCaptureFields key={singleNode.id} node={singleNode} />}
+
             {/* Touchstone & Custom Python File Pickers */}
             <div style={{ marginTop: 8 }}>
               <label className="field-label">Touchstone (.s1p–.s4p)</label>
@@ -448,6 +464,7 @@ export const SimInspector: React.FC = () => {
                       domain: prev?.domain ?? 'rf',
                       ...prev,
                       touchstonePath: e.target.value || undefined,
+                      useTouchstone: undefined,
                     }))
                   }
                 />
@@ -688,6 +705,29 @@ export const SimInspector: React.FC = () => {
     (n) => getEffectiveRfModel(n) === 'source'
   );
 
+  const chirpingSources = sources.filter((n) => effectiveChirp(n, simPartsLibrary));
+  const sweepsTime = sweep.mode === 'lo_chirp' && chirpingSources.length > 0;
+  const chirpInfo = simResult?.ok ? simResult.chirp : null;
+
+  const patchRf = (patch: Partial<typeof rf>) =>
+    updateDiagramSim((prev) => ({
+      ...prev,
+      activeDomain: prev?.activeDomain ?? 'rf',
+      rf: { ...(prev?.rf ?? {}), ...patch },
+    }));
+  const patchLink = (idx: number, patch: Partial<RfWirelessLink>) =>
+    patchRf({ wirelessLinks: links.map((l, i) => (i === idx ? { ...l, ...patch } : l)) });
+
+  /** Start/stop that make sense for a sweep mode and target source. */
+  const sweepRange = (mode: typeof sweep.mode, targetId: string | undefined) => {
+    if (mode === 'pin_pout' || mode === 'two_tone_imd') return { start: -30, stop: 10 };
+    if (mode === 'lo_chirp' && chirpingSources.length > 0) {
+      const target = chirpingSources.find((n) => n.id === targetId) ?? chirpingSources[0];
+      return { start: 0, stop: chirpRampS(target, chirpingSources, simPartsLibrary) ?? 1e-3 };
+    }
+    return { start: 1e9, stop: 2e9 };
+  };
+
   const errorCount = validation.diagnostics.filter((d) => d.severity === 'error').length;
 
   return (
@@ -814,29 +854,50 @@ export const SimInspector: React.FC = () => {
         </div>
       </div>
 
+      {chirpingSources.length > 0 && (
+        <div className="panel-section">
+          <div className="section-title">Chirp Snapshot</div>
+          <NumField
+            label="Time (µs)"
+            title="All chirps are evaluated at this one instant"
+            value={rf.snapshotS}
+            scale={1e-6}
+            placeholder="auto"
+            clearable
+            onCommit={(v) => patchRf({ snapshotS: v })}
+          />
+          <div className="hint-text" style={{ marginTop: 4 }}>
+            {chirpInfo ? (
+              <>
+                Last run at {+(chirpInfo.snapshotS * 1e6).toPrecision(5)} µs:{' '}
+                {chirpInfo.sources
+                  .map((c) => `${c.nodeId} ${+(c.freqHz / 1e9).toPrecision(6)} GHz`)
+                  .join(', ')}
+              </>
+            ) : (
+              'Sets where in its ramp each chirp is simulated.'
+            )}
+          </div>
+        </div>
+      )}
+
       {/* Sweep Editor */}
       <div className="panel-section">
         <div className="section-title">Sweep Configuration</div>
         <select
           className="select-input"
           value={sweep.mode}
-          onChange={(e) =>
-            updateDiagramSim((prev) => ({
-              ...prev,
-              activeDomain: prev?.activeDomain ?? 'rf',
-              rf: {
-                ...(prev?.rf ?? {}),
-                sweep: {
-                  ...(prev?.rf?.sweep ?? {}),
-                  mode: e.target.value as typeof sweep.mode,
-                  targetNodeId: prev?.rf?.sweep?.targetNodeId ?? sources[0]?.id,
-                  start: e.target.value === 'pin_pout' || e.target.value === 'two_tone_imd' ? -30 : 1e9,
-                  stop: e.target.value === 'pin_pout' || e.target.value === 'two_tone_imd' ? 10 : 2e9,
-                  points: 21,
-                },
-              },
-            }))
-          }
+          onChange={(e) => {
+            const mode = e.target.value as typeof sweep.mode;
+            const candidates =
+              mode === 'lo_chirp' && chirpingSources.length > 0 ? chirpingSources : sources;
+            const targetNodeId = (
+              candidates.find((n) => n.id === sweep.targetNodeId) ?? candidates[0]
+            )?.id;
+            patchRf({
+              sweep: { ...sweep, mode, targetNodeId, ...sweepRange(mode, targetNodeId), points: 21 },
+            });
+          }}
         >
           <option value="single">Single Operating Point</option>
           <option value="freq">Frequency Sweep</option>
@@ -846,42 +907,47 @@ export const SimInspector: React.FC = () => {
         </select>
         {sweep.mode !== 'single' && (
           <div className="row-2col" style={{ marginTop: 6 }}>
-            <div>
-              <label className="field-label">Start</label>
-              <input
-                type="number"
-                className="text-input mono"
-                value={sweep.start ?? 0}
-                onChange={(e) =>
-                  updateDiagramSim((prev) => ({
-                    ...prev,
-                    activeDomain: prev?.activeDomain ?? 'rf',
-                    rf: {
-                      ...(prev?.rf ?? {}),
-                      sweep: { ...(prev?.rf?.sweep ?? { mode: sweep.mode }), start: Number(e.target.value) },
-                    },
-                  }))
-                }
-              />
-            </div>
-            <div>
-              <label className="field-label">Stop</label>
-              <input
-                type="number"
-                className="text-input mono"
-                value={sweep.stop ?? 10}
-                onChange={(e) =>
-                  updateDiagramSim((prev) => ({
-                    ...prev,
-                    activeDomain: prev?.activeDomain ?? 'rf',
-                    rf: {
-                      ...(prev?.rf ?? {}),
-                      sweep: { ...(prev?.rf?.sweep ?? { mode: sweep.mode }), stop: Number(e.target.value) },
-                    },
-                  }))
-                }
-              />
-            </div>
+            {(['start', 'stop'] as const).map((key) => {
+              const [unit, scale] = sweepsTime
+                ? (['µs', 1e-6] as const)
+                : sweep.mode === 'freq' || sweep.mode === 'lo_chirp'
+                  ? (['GHz', 1e9] as const)
+                  : (['dBm', 1] as const);
+              return (
+                <NumField
+                  key={`${key}-${sweep.mode}`}
+                  label={`${key === 'start' ? 'Start' : 'Stop'} (${unit})`}
+                  value={sweep[key]}
+                  scale={scale}
+                  onCommit={(v) => patchRf({ sweep: { ...sweep, [key]: v } })}
+                />
+              );
+            })}
+            {sources.length > 1 && (
+              <div style={{ gridColumn: '1 / -1' }}>
+                <label className="field-label">{sweepsTime ? 'Reference source' : 'Swept source'}</label>
+                <select
+                  className="select-input"
+                  aria-label="Sweep source"
+                  value={sweep.targetNodeId ?? ''}
+                  onChange={(e) =>
+                    patchRf({
+                      sweep: {
+                        ...sweep,
+                        targetNodeId: e.target.value,
+                        ...(sweepsTime ? sweepRange(sweep.mode, e.target.value) : {}),
+                      },
+                    })
+                  }
+                >
+                  {(sweepsTime ? chirpingSources : sources).map((n) => (
+                    <option key={n.id} value={n.id}>
+                      {n.id}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         )}
         <button
@@ -892,6 +958,8 @@ export const SimInspector: React.FC = () => {
           Run Simulation
         </button>
       </div>
+
+      <AntennaIsolation />
 
       {/* Wireless / Radar Links */}
       <div className="panel-section">
@@ -904,7 +972,7 @@ export const SimInspector: React.FC = () => {
             disabled={antennas.length < 2}
             onClick={() => {
               const newLink: RfWirelessLink = {
-                id: `link${links.length + 1}`,
+                id: nextWirelessLinkId(links),
                 txNodeId: antennas[0].id,
                 rxNodeId: antennas[1].id,
                 mode: 'radar_target',
@@ -922,11 +990,11 @@ export const SimInspector: React.FC = () => {
             <Plus size={11} /> Add
           </button>
         </div>
-        {links.length === 0 ? (
+        {links.every((l) => l.mode === 'isolation') ? (
           <div className="hint-text">No TX→RX links defined.</div>
         ) : (
-          links.map((lk, idx) => (
-            <div key={lk.id} className="sim-link-card">
+          links.map((lk, idx) => lk.mode === 'isolation' ? null : (
+            <div key={`${lk.id}-${idx}`} className="sim-link-card">
               <div className="inspector-header">
                 <code style={{ fontSize: 11 }}>{lk.id}</code>
                 <button
@@ -950,40 +1018,35 @@ export const SimInspector: React.FC = () => {
               </div>
               {lk.mode === 'radar_target' && (
                 <div className="row-2col" style={{ marginTop: 4 }}>
-                  <div>
-                    <label className="field-label">Range (m)</label>
-                    <input
-                      type="number"
-                      className="text-input mono"
-                      value={lk.rangeM ?? 50}
-                      onChange={(e) => {
-                        const next = links.slice();
-                        next[idx] = { ...lk, rangeM: Number(e.target.value) || 50 };
-                        updateDiagramSim((prev) => ({
-                          ...prev,
-                          activeDomain: prev?.activeDomain ?? 'rf',
-                          rf: { ...(prev?.rf ?? {}), wirelessLinks: next },
-                        }));
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <label className="field-label">Vel (m/s)</label>
-                    <input
-                      type="number"
-                      className="text-input mono"
-                      value={lk.velocityMps ?? 0}
-                      onChange={(e) => {
-                        const next = links.slice();
-                        next[idx] = { ...lk, velocityMps: Number(e.target.value) || 0 };
-                        updateDiagramSim((prev) => ({
-                          ...prev,
-                          activeDomain: prev?.activeDomain ?? 'rf',
-                          rf: { ...(prev?.rf ?? {}), wirelessLinks: next },
-                        }));
-                      }}
-                    />
-                  </div>
+                  <NumField
+                    label="Range (m)"
+                    value={lk.rangeM ?? 50}
+                    isValid={(v) => v > 0}
+                    onCommit={(v) => patchLink(idx, { rangeM: v })}
+                  />
+                  <NumField
+                    label="Closing speed (m/s)"
+                    title="Positive when the target approaches, negative when it recedes"
+                    value={lk.velocityMps ?? 0}
+                    onCommit={(v) => patchLink(idx, { velocityMps: v })}
+                  />
+                  <NumField
+                    label="RCS (m²)"
+                    title="Radar cross-section of the target"
+                    value={lk.rcsM2 ?? 1}
+                    isValid={(v) => v >= 1e-6}
+                    onCommit={(v) => patchLink(idx, { rcsM2: v })}
+                  />
+                  <NumField
+                    label="RCS (dBsm)"
+                    title="The same RCS in dB relative to 1 m²"
+                    value={+(10 * Math.log10(lk.rcsM2 && lk.rcsM2 > 0 ? lk.rcsM2 : 1)).toFixed(3)}
+                    isValid={(v) => v >= -60 && v <= 100}
+                    onCommit={(v) =>
+                      v !== undefined &&
+                      patchLink(idx, { rcsM2: Number((10 ** (v / 10)).toPrecision(6)) })
+                    }
+                  />
                 </div>
               )}
             </div>

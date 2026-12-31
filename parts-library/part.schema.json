@@ -51,7 +51,26 @@
       "required": ["kind"],
       "properties": {
         "kind": { "type": "string" },
-        "params": { "type": "object" }
+        "params": {
+          "type": "object",
+          "properties": {
+            "chirp": {
+              "type": "object",
+              "description": "FMCW ramp of a source. Slope is derived as (stopHz - startHz) / rampS.",
+              "required": ["startHz", "stopHz", "rampS"],
+              "properties": {
+                "startHz": { "type": "number", "exclusiveMinimum": 0 },
+                "stopHz": { "type": "number", "exclusiveMinimum": 0 },
+                "rampS": { "type": "number", "exclusiveMinimum": 0 },
+                "idleS": { "type": "number", "minimum": 0 },
+                "startDelayS": { "type": "number" },
+                "shape": { "enum": ["sawtooth", "triangle"] }
+              }
+            },
+            "loopBandwidthHz": { "type": "number", "exclusiveMinimum": 0 },
+            "maxChirpSlopeHzPerS": { "type": "number", "exclusiveMinimum": 0 }
+          }
+        }
       }
     },
     "sParams": {

@@ -119,9 +119,9 @@
   rfadc/.style={draw, signal, signal to=west, signal pointer angle=120, thick, minimum height=0.95cm, minimum width=1.4cm, align=center}
 ]
   % @diagram-doc: {"role":"FMCW-5G-Synth 5.65-5.925 GHz Homodyne FMCW Radar Transceiver","contract":"1.15-1.425 GHz Chirp + 4.5 GHz LO -> 5.8 GHz 1 W TX / Homodyne RX -> 14-bit 2.5 MSPS ADS7056 + RP2350A","module":"FMCW-5G-Synth/"}
-  % @diagram-sim: {"schemaVersion":1,"activeDomain":"rf","rf":{"z0Ohm":50,"temperatureK":290,"bandwidthHz":10000,"maxHarmonicOrder":3,"maxImOrder":3,"maxMixerOrderM":3,"maxMixerOrderN":3,"spurFloorDbm":-145,"phaseNoiseOffsetsHz":[100,1000,10000,100000,1000000,10000000],"wirelessLinks":[{"id":"target1","name":"50m Radar Target","txNodeId":"ant_tx","rxNodeId":"ant_rx","mode":"radar_target","rangeM":500,"rcsM2":2,"velocityMps":0,"chirpSlopeHzPerS":275000000000}],"sweep":{"mode":"single","targetNodeId":"u4","start":1000000000,"stop":2000000000,"points":21}}}
+  % @diagram-sim: {"schemaVersion":1,"activeDomain":"rf","rf":{"z0Ohm":50,"temperatureK":290,"bandwidthHz":10000,"maxHarmonicOrder":3,"maxImOrder":3,"maxMixerOrderM":3,"maxMixerOrderN":3,"spurFloorDbm":-145,"phaseNoiseOffsetsHz":[100,1000,10000,100000,1000000,10000000],"wirelessLinks":[{"id":"link3","txNodeId":"ant_tx","rxNodeId":"ant_rx","mode":"radar_target","rangeM":2000,"rcsM2":1000,"velocityMps":0},{"id":"iso1","txNodeId":"ant_tx","rxNodeId":"ant_rx","mode":"isolation","isolationDb":60,"distanceM":0.2}],"sweep":{"mode":"single","targetNodeId":"u4","start":1000000000,"stop":2000000000,"points":21}}}
   % @doc u4: {"role":"Chirp PLL1 (LMX2491) + CVCO55BE-1000-1500 sweeping 1.15-1.425 GHz"}
-  % @sim u4: {"domain":"rf","rfModel":"source","partId":"crystek-cvco55be-1000-1500"}
+  % @sim u4: {"domain":"rf","rfModel":"source","partId":"crystek-cvco55be-1000-1500","params":{"chirp":{"rampS":0.09999999999999999}}}
   \node[rfpllvco, fill=green!8, label=above:{1.15--1.425 GHz (+3.5 dBm)}] (u4) at (0, 4) {LMX2491 +\\CVCO55BE};
   % @doc fl3: {"role":"Mini-Circuits LFCN-1500D+ suppresses CVCO H2 (2.3-2.85 GHz)"}
   % @sim fl3: {"domain":"rf","rfModel":"filter","partId":"minicircuits-lfcn-1500d-plus","portRoles":{"west":"in","east":"out"}}
@@ -130,12 +130,12 @@
   % @sim u5: {"domain":"rf","rfModel":"splitter","partId":"ttm-pd0922j5050s2hf","portRoles":{"west":"in","out1":"out1","out2":"out2"}}
   \node[rfsplitter, label=below:{U5 PD0922}] (u5) at (5.2, 4) {};
   % @doc vco_fb: {"role":"PLL1 Fin feedback termination (51 Ohm)"}
-  \node[rblock, fill=gray!10] (vco_fb) at (5.8, 6) {VCO\_FB\\LMX2491 (51\,$\Omega$)};
+  \node[rblock, fill=gray!10] (vco_fb) at (11, 8.75) {VCO\_FB\\LMX2491 (51$\Omega$)};
   % @doc u1: {"role":"TTM PD0922J5050S2HF Wilkinson splitter (test port + TX mixer)"}
   % @sim u1: {"domain":"rf","rfModel":"splitter","partId":"ttm-pd0922j5050s2hf","portRoles":{"west":"in","out1":"out1","out2":"out2"}}
   \node[rfsplitter, label=below:{U1 PD0922}] (u1) at (7.8, 4) {};
   % @doc j4_chirp: {"role":"MS-156C3 switched test receptacle terminated in 49.9 Ohm"}
-  \node[rblock, fill=gray!10] (j4_chirp) at (8.6, 6) {J4 CHIRP\_OUT\\MS-156C3 (50\,$\Omega$)};
+  \node[rblock, fill=gray!10] (j4_chirp) at (11, 7) {J4 CHIRP\_OUT\\MS-156C3 (50$\Omega$)};
   % @doc u6: {"role":"Mini-Circuits SIM-83+ TX upconverter (LO + IF = 5.65-5.925 GHz)"}
   % @sim u6: {"domain":"rf","rfModel":"mixer","partId":"minicircuits-sim-83-plus","portRoles":{"west":"rf","south":"lo","east":"if"}}
   \node[rfmixer, label=above:{U6 SIM-83+}] (u6) at (10.2, 4) {};
@@ -164,13 +164,13 @@
   % @sim fl2: {"domain":"rf","rfModel":"filter","partId":"fmcw-5g-bowtie-lpf-1080b","portRoles":{"west":"in","east":"out"}}
   \node[rflpf, label=above:{FL2 Bowtie LPF}] (fl2) at (21, 4) {};
   % @doc dc1: {"role":"Printed 20 dB backward-wave coupler (1080B, Palace eval 149); ISO terminated in 49.9 Ohm"}
-  % @sim dc1: {"domain":"rf","rfModel":"coupler","portRoles":{"in":"in","thru":"thru","iso":"cpl","cpl":"iso"}}
+  % @sim dc1: {"domain":"rf","rfModel":"coupler","portRoles":{"in":"in","thru":"thru","iso":"cpl","cpl":"iso"},"partId":"fmcw-5g-printed-coupler-20db-1080b"}
   \node[rfcoupler, label=above:{DC1 20 dB Cpl}] (dc1) at (23.4, 3.75) {};
   % @doc ant_tx: {"role":"J1 TX_OUT edge SMA / TX antenna port"}
-  % @sim ant_tx: {"domain":"rf","rfModel":"antenna","partId":"patch-antenna-5p8ghz"}
+  % @sim ant_tx: {"domain":"rf","rfModel":"antenna","partId":"sectoral-horn-5p8ghz-13dbi"}
   \node[rfantenna, label=above:{J1 TX\_OUT}] (ant_tx) at (26, 4) {};
   % @doc ant_rx: {"role":"J6 RX_IN edge SMA / RX antenna port"}
-  % @sim ant_rx: {"domain":"rf","rfModel":"antenna","partId":"patch-antenna-5p8ghz"}
+  % @sim ant_rx: {"domain":"rf","rfModel":"antenna","partId":"sectoral-horn-5p8ghz-13dbi"}
   \node[rfantenna, label=below:{J6 RX\_IN}] (ant_rx) at (26, -2) {};
   % @doc u11: {"role":"Mini-Circuits PMA3-63GLN+ RX LNA (23 dB, 1.0 dB NF @ 5.8 GHz)"}
   % @sim u11: {"domain":"rf","rfModel":"amp","partId":"minicircuits-pma3-63gln-plus","portRoles":{"west":"in","east":"out"}}
@@ -185,21 +185,20 @@
   % @sim rx_if: {"domain":"rf","rfModel":"s_param","partId":"fmcw-5g-rx-if-chain-ltspice","portRoles":{"east":"in","west":"out"}}
   \node[rblock, fill=orange!10, minimum width=3.4cm, minimum height=1.15cm, label=below:{LTspice .s2p (1 Hz--10 GHz)}] (rx_if) at (14.8, -2) {RX\_IF Chain\\U29 LT6200 + U14 OPA836};
   % @doc u15: {"role":"TI ADS7056 14-bit 2.5 MSPS SAR ADC (AVDD=VREF=3.3 V)"}
-  % @sim u15: {"domain":"rf","rfModel":"adc","partId":"ti-ads7056-14bit-2p5msps","portRoles":{"east":"in","west":"out"}}
+  % @sim u15: {"domain":"rf","rfModel":"adc","partId":"ti-ads7056-14bit-2p5msps","portRoles":{"east":"in","west":"out"},"params":{"fftSize":250000}}
   \node[rfadc, fill=yellow!18, label=below:{14-bit 2.5 MSPS}] (u15) at (10.6, -2) {ADS7056};
   % @doc u16: {"role":"RP2350A dual-core MCU with PIO 60 MHz SPI & CS re-timing","contract":"SPI + PIO capture, range FFT","module":"firmware/rp2350/"}
   \node[rblock, fill=blue!10, minimum width=2.4cm, minimum height=1.2cm] (u16) at (6.6, -2) {U16 RP2350A\\PIO 60 MHz SPI};
   % @doc clk_ref: {"role":"Connor-Winfield TB522-100.0M TCXO + TI LMK1C1104A 1:4 buffer"}
   \node[rblock, fill=gray!10, minimum width=2.8cm, minimum height=1.2cm] (clk_ref) at (1.6, -2) {X1 TB522 100 MHz\\+ U2 LMK1C1104A};
-  % @doc att1: {"role":"5 dB fixed pi pad (R40=178, R41=30.1, R42=178 Ohm)"}
-  % @sim att1: {"domain":"rf","rfModel":"attenuator","portRoles":{"west":"in","east":"out"},"params":{"attenuationDb":13}}
-  \node[rffixedatten, rotate=270, transform shape, label=above:{10 dB Pi Pad}] (att1) at (18.75, -0.25) {};
+  % @sim bpf1: {"domain":"rf","rfModel":"filter","portRoles":{"east":"in","west":"out"},"params":{"fLowHz":5150000000,"fHighHz":5950000000,"returnLossDb":14.2,"order":5,"insertionLossDb":1.22},"partId":"tdk-dea165550bt-2322a1-h"}
+  \node[rfbpf] (bpf1) at (20.25, 0.5) {};
 
   \draw[->, thick] (u4.east) -- (fl3.west);
   \draw[->, thick] (fl3.east) -- (u5.west);
-  \draw[->, thick] ([yshift=0.25cm]u5.east) |- (vco_fb.west);
+  \draw[->, thick] ([yshift=0.25cm]u5.east) -- (6.25, 4.25) -- (6.25, 8.75) -- (vco_fb.west);
   \draw[->, thick] ([yshift=-0.25cm]u5.east) -- (6.5, 3.75) -- (6.5, 4) -- (u1.west);
-  \draw[->, thick] ([yshift=0.25cm]u1.east) |- (j4_chirp.west);
+  \draw[->, thick] ([yshift=0.25cm]u1.east) -- (8.75, 4.25) -- (8.75, 7) -- (j4_chirp.west);
   \draw[->, thick] ([yshift=-0.25cm]u1.east) -- (9, 3.75) -- (9, 4) -- (u6.west);
   \draw[->, thick] (u7.east) -- (pad_lo.west);
   \draw[->, thick] (pad_lo.east) -- (u9.west);
@@ -218,6 +217,6 @@
   \draw[->, thick] (rx_if.west) -- (u15.east);
   \draw[->, thick] (u15.west) -- (u16.east);
   \draw[->, thick] (clk_ref.east) -- node[midway, above] {/4 = 25 MHz} (u16.west);
-  \draw[->, thick] ([yshift=-0.25cm]dc1.west) -- (22.25, 3.5) -- (22.25, 2) -- (18.75, 2) -- (att1.west);
-  \draw[->, thick] (att1.east) -- (u12.north);
+  \draw[->, thick] ([yshift=-0.25cm]dc1.west) -- (22, 3.5) -- (22, 0.5) -- (bpf1.east);
+  \draw[->, thick] (bpf1.west) -| (u12.north);
 \end{tikzpicture}

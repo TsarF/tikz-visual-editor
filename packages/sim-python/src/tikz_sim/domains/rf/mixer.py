@@ -13,6 +13,7 @@ from .models import (
     db_to_lin_mag,
     dbm_to_wave_amp,
     merge_lineage,
+    positive_frequency,
     return_loss_db_to_gamma,
     watts_to_dbm,
 )
@@ -56,6 +57,40 @@ def compute_effective_conversion_loss(params: dict[str, Any], lo_power_dbm: floa
     return cl_nom + penalty, lo_low
 
 
+def mixer_noise_figure_db(params: dict[str, Any], conversion_loss_db: float) -> float:
+    """
+    Single-sideband NF at the actual conversion loss. The datasheet NF applies at nominal loss;
+    extra loss (e.g. a starved LO) adds dB for dB, and NF is never below the conversion loss.
+    """
+    cl_nom = float(params.get("conversionLossDb", 6.5))
+    nf_nom = max(float(params.get("nfDb", cl_nom + 0.5)), cl_nom)
+    return max(0.0, nf_nom + max(0.0, conversion_loss_db - cl_nom))
+
+
+# A second LO-port tone from another oscillator mixes too if it is within this range of the main LO.
+SECONDARY_LO_WINDOW_DB = 30.0
+MAX_SECONDARY_LOS = 3
+
+
+def select_mixing_los(lo_tones: list[Tone]) -> list[tuple[Tone, float]]:
+    """
+    LO tones that take part in mixing, as (tone, level relative to the main LO in dB, <= 0).
+    Besides the strongest tone this keeps other tones that come from an oscillator the main LO
+    does not contain (e.g. a second chirp). The main LO's own spurs stay leakage-only.
+    """
+    ranked = sorted(lo_tones, key=lambda t: t.power_w, reverse=True)
+    primary = ranked[0]
+    primary_sources = {t.source_id for t in primary.lineage}
+    out = [(primary, 0.0)]
+    for t in ranked[1:]:
+        rel_db = t.power_dbm - primary.power_dbm
+        if rel_db < -SECONDARY_LO_WINDOW_DB or len(out) > MAX_SECONDARY_LOS:
+            break
+        if {s.source_id for s in t.lineage} - primary_sources:
+            out.append((t, rel_db))
+    return out
+
+
 def process_mixer_mixing(
     rf_tones: list[Tone],
     lo_tones: list[Tone],
@@ -64,6 +99,7 @@ def process_mixer_mixing(
     max_n: int = 3,
     floor_dbm: float = -140.0,
     node_id: str = "mix",
+    max_im: int = 3,
 ) -> tuple[list[Tone], list[Tone], dict[str, Any]]:
     """
     Compute IF output tones and RF-port LO leakage from RF + LO incident tones.
@@ -72,7 +108,8 @@ def process_mixer_mixing(
     if not lo_tones:
         return [], [], {"loPowerDbm": -300.0, "conversionLossDb": float(params.get("conversionLossDb", 6.5)), "loLow": True}
 
-    primary_lo = max(lo_tones, key=lambda t: t.power_w)
+    mixing_los = select_mixing_los(lo_tones)
+    primary_lo = mixing_los[0][0]
     lo_power_dbm = primary_lo.power_dbm
     cl_db, lo_low = compute_effective_conversion_loss(params, lo_power_dbm)
     p1db_in_dbm = float(params.get("p1dbInDbm", 1.0))
@@ -186,42 +223,86 @@ def process_mixer_mixing(
                 if spur_p_dbm < floor_dbm:
                     continue
 
-                f_sum = m * rf_t.freq_hz + n * primary_lo.freq_hz
-                f_diff = abs(m * rf_t.freq_hz - n * primary_lo.freq_hz)
                 phi_rf = float(np.angle(rf_t.wave))
-                phi_lo = float(np.angle(primary_lo.wave))
 
-                for sign, f_out, tag in ((1.0, f_sum, "+"), (-1.0, f_diff, "-")):
-                    if f_out < 1.0:
-                        continue
-                    out_p = spur_p_dbm
-                    cat = base_cat
-                    if m == 1 and n == 1 and image_rej_db > 0 and sign < 0 and rf_t.freq_hz < primary_lo.freq_hz:
-                        out_p -= image_rej_db
-                        cat = "image"
-                    if out_p < floor_dbm:
-                        continue
-                    phi_out = m * phi_rf + sign * n * phi_lo
-                    lineage = merge_lineage(
-                        rf_t.with_shift(delay_s),
-                        float(m),
-                        primary_lo.with_shift(delay_s),
-                        sign * float(n),
-                    )
-                    if_tones.append(
-                        Tone(
-                            freq_hz=f_out,
-                            wave=dbm_to_wave_amp(out_p) * complex(math.cos(phi_out), math.sin(phi_out)),
-                            category=cat,
-                            provenance=f"{node_id} {m}×RF{tag}{n}×LO",
-                            lineage=lineage,
+                for lo_t, lo_rel_db in mixing_los:
+                    is_primary = lo_t is primary_lo
+                    if not is_primary and (m > 1 or n > 1):
+                        continue  # secondary LOs: wanted 1x1 products only
+                    phi_lo = float(np.angle(lo_t.wave))
+                    for sign, tag in ((1.0, "+"), (-1.0, "-")):
+                        f_signed = m * rf_t.freq_hz + sign * n * lo_t.freq_hz
+                        if abs(f_signed) < 1.0:
+                            continue
+                        out_p = spur_p_dbm + lo_rel_db
+                        cat = base_cat
+                        if m == 1 and n == 1 and image_rej_db > 0 and sign < 0 and rf_t.freq_hz < lo_t.freq_hz:
+                            out_p -= image_rej_db
+                            cat = "image"
+                        if out_p < floor_dbm:
+                            continue
+                        phi_out = m * phi_rf + sign * n * phi_lo
+                        f_out, wave, lineage = positive_frequency(
+                            f_signed,
+                            dbm_to_wave_amp(out_p) * complex(math.cos(phi_out), math.sin(phi_out)),
+                            merge_lineage(
+                                rf_t.with_shift(delay_s),
+                                float(m),
+                                lo_t.with_shift(delay_s),
+                                sign * float(n),
+                            ),
                         )
-                    )
+                        lo_name = "LO" if is_primary else f"LO({lo_t.freq_hz/1e6:.3f}MHz)"
+                        if_tones.append(
+                            Tone(
+                                freq_hz=f_out,
+                                wave=wave,
+                                category=cat,
+                                provenance=f"{node_id} {m}×RF{tag}{n}×{lo_name}",
+                                lineage=lineage,
+                            )
+                        )
+
+    # Two-tone IM2 / IM3 between RF tones, referred to the output through IIP2 / IIP3
+    lo_phase = float(np.angle(primary_lo.wave))
+    for i, t1 in enumerate(strong_rf if max_im >= 2 else []):
+        for t2 in strong_rf[i + 1 :]:
+            p1, p2 = t1.power_dbm, t2.power_dbm
+            phi1, phi2 = float(np.angle(t1.wave)), float(np.angle(t2.wave))
+            # (m1, m2, n_lo, input-referred level, label). IM2 reaches the IF directly, without the LO.
+            products = [
+                (1.0, sgn, 0.0, p1 + p2 - iip2_dbm, f"IM2 ({lbl})") for sgn, lbl in ((1.0, "f1+f2"), (-1.0, "|f1-f2|"))
+            ]
+            if max_im >= 3:
+                for m1, m2, p_in, lbl in (
+                    (2.0, -1.0, 2.0 * p1 + p2 - 2.0 * iip3_dbm, "2f1-f2"),
+                    (-1.0, 2.0, 2.0 * p2 + p1 - 2.0 * iip3_dbm, "2f2-f1"),
+                ):
+                    products += [(m1, m2, sgn, p_in, f"IM3 ({lbl}){'+' if sgn > 0 else '-'}LO") for sgn in (1.0, -1.0)]
+            for m1, m2, n_lo, p_in, label in products:
+                p_out = p_in - cl_db - comp_db
+                f_rf = m1 * t1.freq_hz + m2 * t2.freq_hz
+                f_signed = f_rf + n_lo * primary_lo.freq_hz
+                if n_lo < 0 and f_rf < primary_lo.freq_hz:
+                    p_out -= image_rej_db
+                if p_out < floor_dbm or abs(f_signed) < 1.0:
+                    continue
+                phi = m1 * phi1 + m2 * phi2 + n_lo * lo_phase + (math.pi if n_lo else 0.0)
+                rf_lineage = merge_lineage(t1.with_shift(delay_s), m1, t2.with_shift(delay_s), m2)
+                f_out, wave, lineage = positive_frequency(
+                    f_signed,
+                    dbm_to_wave_amp(p_out) * complex(math.cos(phi), math.sin(phi)),
+                    merge_lineage(rf_lineage, 1.0, primary_lo.with_shift(delay_s), n_lo),
+                )
+                if_tones.append(
+                    Tone(freq_hz=f_out, wave=wave, category="im", provenance=f"{node_id} {label}", lineage=lineage)
+                )
 
     metrics = {
         "loPowerDbm": lo_power_dbm,
         "rfPowerTotalDbm": p_rf_tot_dbm,
         "conversionLossDb": cl_db,
+        "noiseFigureDb": mixer_noise_figure_db(params, cl_db),
         "compressionDb": comp_db,
         "loLow": lo_low,
         "compressed": comp_db >= 1.0,

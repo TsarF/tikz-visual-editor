@@ -13,6 +13,14 @@ function formatFreq(hz: number): string {
   return `${hz.toFixed(1)} Hz`;
 }
 
+function formatTime(s: number): string {
+  return `${+(s * 1e6).toPrecision(4)} µs`;
+}
+
+function formatSlope(hzPerS: number): string {
+  return Math.abs(hzPerS) < 1 ? 'steady' : `${+(hzPerS / 1e12).toPrecision(3)} MHz/µs`;
+}
+
 export const SimDrawer: React.FC = () => {
   const {
     simResult,
@@ -124,6 +132,15 @@ export const SimDrawer: React.FC = () => {
 
       {simResult?.ok && (
         <div className="sim-drawer-content">
+          {(simResult.warnings ?? []).length > 0 && (
+            <div className="sim-diag-list" style={{ marginBottom: 6 }}>
+              {(simResult.warnings ?? []).map((w, i) => (
+                <div key={i} className="sim-diag-item warning">
+                  <span>{String(w.message ?? w.code ?? '')}</span>
+                </div>
+              ))}
+            </div>
+          )}
           {subTab === 'spectrum' && activeProbe && (
             activeProbe.adcFft ? (
               <AdcFftPlot probe={activeProbe} />
@@ -173,6 +190,7 @@ export const SimDrawer: React.FC = () => {
               <table className="sim-table mono">
                 <thead>
                   <tr>
+                    <th>From</th>
                     <th>Stage</th>
                     <th>Model</th>
                     <th>Gain (dB)</th>
@@ -185,8 +203,9 @@ export const SimDrawer: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {(simResult.cascade ?? []).map((r) => (
-                    <tr key={r.nodeId}>
+                  {(simResult.cascade ?? []).map((r, i) => (
+                    <tr key={`${i}-${r.nodeId}`}>
+                      <td>{r.origin ?? ''}</td>
                       <td>{r.nodeId}</td>
                       <td>{r.model}</td>
                       <td>{r.gainDb.toFixed(2)}</td>
@@ -242,7 +261,11 @@ export const SimDrawer: React.FC = () => {
                 title={`Sweep: ${simResult.sweep.mode} (${simResult.sweep.xLabel})`}
                 x={simResult.sweep.x}
                 xFormatter={
-                  simResult.sweep.xLabel.includes('Freq') ? formatFreq : undefined
+                  simResult.sweep.xLabel.includes('Freq')
+                    ? formatFreq
+                    : simResult.sweep.xLabel.includes('Time')
+                      ? formatTime
+                      : undefined
                 }
                 yUnit="dB / dBm"
                 series={Object.entries(simResult.sweep.series).map(([name, y], idx) => ({
@@ -282,6 +305,7 @@ export const SimDrawer: React.FC = () => {
                     <th>Power (dBm)</th>
                     {activeProbe.adcFft && <th>ADC Counts</th>}
                     <th>SNR (dB)</th>
+                    {simResult.chirp && <th>Slope</th>}
                     <th>Category</th>
                     <th>Provenance</th>
                   </tr>
@@ -295,6 +319,7 @@ export const SimDrawer: React.FC = () => {
                         <td>{t.counts !== undefined ? t.counts.toFixed(2) : '—'}</td>
                       )}
                       <td>{t.snrDb.toFixed(1)}</td>
+                      {simResult.chirp && <td>{formatSlope(t.slopeHzPerS ?? 0)}</td>}
                       <td>{t.category}</td>
                       <td>{t.provenance}</td>
                     </tr>

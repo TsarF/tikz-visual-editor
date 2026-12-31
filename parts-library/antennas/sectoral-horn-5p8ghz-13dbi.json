@@ -1,0 +1,21 @@
+{
+  "id": "sectoral-horn-5p8ghz-13dbi",
+  "name": "5.8 GHz Sectoral Horn (13 dBi)",
+  "manufacturer": "Generic",
+  "partNumber": "ANT-SECT-HORN-5P8G-13DBI",
+  "category": "antenna",
+  "description": "13 dBi sectoral horn antenna for 5.8 GHz.",
+  "ports": ["rf"],
+  "model": {
+    "kind": "antenna",
+    "params": {
+      "gainDbi": 13.0,
+      "returnLossDb": 15.0
+    }
+  },
+  "provenance": {
+    "source": "Gain stated by the user for antennas on hand",
+    "verified": false,
+    "notes": "13 dBi is the boresight gain. The 15 dB return loss is an assumed typical value, not measured: replace it with a VNA reading. Beamwidth, pattern and usable frequency range are not modelled."
+  }
+}

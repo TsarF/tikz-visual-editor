@@ -14,9 +14,8 @@
       "freqHz": 1.3e9,
       "powerDbm": 3.5,
       "outputReturnLossDb": 12.0,
-      "chirpBandwidthHz": 275e6,
-      "chirpDurationS": 1.0e-3,
-      "chirpSlopeHzPerS": 2.75e11,
+      "chirp": { "startHz": 1.15e9, "stopHz": 1.425e9, "rampS": 1.0e-3 },
+      "loopBandwidthHz": 300e3,
       "phaseNoise": [
         [100, -76],
         [1000, -86],

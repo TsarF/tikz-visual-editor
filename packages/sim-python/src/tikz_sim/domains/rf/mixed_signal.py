@@ -12,8 +12,23 @@ from .models import (
     combine_tones,
     db_to_lin_mag,
     dbm_to_wave_amp,
+    positive_frequency,
     watts_to_dbm,
 )
+
+
+DEFAULT_CAPTURE_SAMPLES = 4096
+MIN_CAPTURE_SAMPLES = 16
+MAX_CAPTURE_SAMPLES = 1 << 20
+
+
+def capture_samples(params: dict[str, Any]) -> int:
+    """Samples the ADC records for its FFT (`fftSize`). Any whole number works, not only powers of two."""
+    try:
+        n = int(round(float(params.get("fftSize") or DEFAULT_CAPTURE_SAMPLES)))
+    except (TypeError, ValueError, OverflowError):
+        n = DEFAULT_CAPTURE_SAMPLES
+    return max(MIN_CAPTURE_SAMPLES, min(n, MAX_CAPTURE_SAMPLES))
 
 
 def fold_nyquist_zone(freq_hz: float, fs_hz: float) -> tuple[float, int]:
@@ -27,6 +42,11 @@ def fold_nyquist_zone(freq_hz: float, fs_hz: float) -> tuple[float, int]:
     rem = f - zone_idx * half_fs
     folded = (half_fs - rem) if (zone_idx % 2 == 1) else rem
     return folded, nz
+
+
+def aperture_jitter_noise_w(input_tones: list[Tone], jitter_s: float) -> float:
+    """Aperture jitter noise power: sum of P_i * (2*pi*f_i*t_j)^2, each tone capped at its own power."""
+    return sum(t.power_w * min(1.0, (2.0 * math.pi * t.freq_hz * jitter_s) ** 2) for t in input_tones)
 
 
 def process_adc(
@@ -48,41 +68,40 @@ def process_adc(
     clipped = p_tot_dbm > fs_dbm
 
     out_tones: list[Tone] = []
-    f_dom = 1.0
-    max_p = 0.0
     for t in input_tones:
         folded_f, nz = fold_nyquist_zone(t.freq_hz, fs_hz)
-        if t.power_w > max_p:
-            max_p = t.power_w
-            f_dom = max(t.freq_hz, 1.0)
         prov = t.provenance
         cat = t.category
         if nz > 1:
             prov = f"{prov} aliased (NZ {nz})".strip()
             cat = "alias"
+        # Even Nyquist zones are spectrally inverted (fs - f), so the lineage flips sign too.
+        _f, wave, lineage = positive_frequency(-1.0 if nz % 2 == 0 else 1.0, t.wave, t.lineage)
         out_tones.append(
             Tone(
                 freq_hz=folded_f,
-                wave=t.wave,
+                wave=wave,
                 category=cat,
                 provenance=prov,
-                lineage=t.lineage,
+                lineage=lineage,
             )
         )
 
     # Quantization SNR from ENOB: SNR_q = 6.02*ENOB + 1.76
     snr_q_db = 6.02 * enob + 1.76
-    # Aperture jitter SNR limit: SNR_j = -20*log10(2*pi*f_in*t_j)
-    snr_j_db = -20.0 * math.log10(max(2.0 * math.pi * f_dom * jitter_s, 1e-12)) if jitter_s > 0 else 200.0
-    eff_snr_db = -10.0 * math.log10(10.0 ** (-snr_q_db / 10.0) + 10.0 ** (-snr_j_db / 10.0))
-    noise_floor_total_dbm = fs_dbm - eff_snr_db
+    # Aperture jitter noise scales with each tone's own level and frequency, not with full scale
+    jitter_w = aperture_jitter_noise_w(input_tones, jitter_s)
+    snr_j_db = -10.0 * math.log10(jitter_w / p_tot_w) if jitter_w > 0.0 and p_tot_w > 0.0 else 200.0
+    noise_floor_total_dbm = watts_to_dbm(10.0 ** ((fs_dbm - snr_q_db - 30.0) / 10.0) + jitter_w)
+    eff_snr_db = fs_dbm - noise_floor_total_dbm  # noise relative to full scale
     noise_floor_dbm_hz = noise_floor_total_dbm - 10.0 * math.log10(fs_hz / 2.0)
 
     # Optional SFDR spur if clipped or near full scale
     if clipped and len(out_tones) > 0:
         clip_spur_dbm = fs_dbm - max(12.0, sfdr_db * 0.4)
         if clip_spur_dbm >= floor_dbm:
-            f_clip, _ = fold_nyquist_zone(3.0 * out_tones[0].freq_hz, fs_hz)
+            strongest = max(input_tones, key=lambda t: t.power_w)
+            f_clip, _ = fold_nyquist_zone(3.0 * strongest.freq_hz, fs_hz)
             out_tones.append(
                 Tone(
                     freq_hz=f_clip,
@@ -114,12 +133,13 @@ def compute_adc_fft(
     input_tones: list[Tone],
     params: dict[str, Any],
     input_noise_dbm_hz: float | None = None,
-    fft_size: int | None = None,
+    tone_slopes_hz_per_s: list[float] | None = None,
 ) -> dict[str, Any]:
     """
     Synthesize sampled time-domain ADC input, add pre-quantizer noise (ENOB + jitter + upstream Bosma thermal noise),
     quantize/saturate to signed integer ADC codes, apply a Hann window, and compute single-sided FFT magnitude
-    in peak ADC counts.
+    in peak ADC counts. The capture is `fftSize` samples long, with no zero padding. Tones with a residual chirp slope (e.g. a return mixed with a different
+    chirp) are synthesized as sweeps, so they smear across bins instead of showing a false peak.
     """
     fs_hz = max(1.0, float(params.get("sampleRateHz", 40e6)))
     bits = max(1, min(int(params.get("bits", 12)), 24))
@@ -127,30 +147,23 @@ def compute_adc_fft(
     fs_dbm = float(params.get("fullScaleDbm", 10.0))
     jitter_s = max(0.0, float(params.get("apertureJitterS", 150e-15)))
 
-    raw_n = int(params.get("fftSize", fft_size or 4096))
-    # Clamp to [256, 16384] and round to nearest power of 2
-    n_clamped = max(256, min(raw_n, 16384))
-    n_fft = 1 << int(round(math.log2(n_clamped)))
+    n_fft = capture_samples(params)
 
     full_scale_counts = float(2 ** (bits - 1))
     t = np.arange(n_fft, dtype=np.float64) / fs_hz
     x_analog = np.zeros(n_fft, dtype=np.float64)
 
-    f_dom = 1.0
-    max_p = 0.0
     p_tot_w = sum(ti.power_w for ti in input_tones)
     clipped_rms = (watts_to_dbm(p_tot_w) > fs_dbm) if p_tot_w > 0 else False
 
-    for ti in input_tones:
+    for i_tone, ti in enumerate(input_tones):
         folded_f, nz = fold_nyquist_zone(ti.freq_hz, fs_hz)
-        if ti.power_w > max_p:
-            max_p = ti.power_w
-            f_dom = max(ti.freq_hz, 1.0)
         amp_counts = full_scale_counts * (10.0 ** ((ti.power_dbm - fs_dbm) / 20.0))
         phase = float(np.angle(ti.wave))
+        slope = tone_slopes_hz_per_s[i_tone] if tone_slopes_hz_per_s else 0.0
         if nz % 2 == 0:
-            phase = -phase
-        x_analog += amp_counts * np.cos(2.0 * math.pi * folded_f * t + phase)
+            phase, slope = -phase, -slope
+        x_analog += amp_counts * np.cos(2.0 * math.pi * (folded_f + 0.5 * slope * t) * t + phase)
 
     # Pre-quantizer RMS noise in ADC counts (deterministic RNG so sweeps/reruns don't jitter)
     rng = np.random.default_rng(42)
@@ -158,9 +171,9 @@ def compute_adc_fft(
 
     # ADC ENOB + aperture jitter noise variance (subtract ideal rounding variance 1/12)
     snr_q_db = 6.02 * enob + 1.76
-    snr_j_db = -20.0 * math.log10(max(2.0 * math.pi * f_dom * jitter_s, 1e-12)) if jitter_s > 0 else 200.0
-    eff_snr_db = -10.0 * math.log10(10.0 ** (-snr_q_db / 10.0) + 10.0 ** (-snr_j_db / 10.0))
-    adc_noise_var = max(0.0, (fs_rms_counts ** 2) * (10.0 ** (-eff_snr_db / 10.0)) - (1.0 / 12.0))
+    fs_w = 10.0 ** ((fs_dbm - 30.0) / 10.0)
+    adc_noise_rel = 10.0 ** (-snr_q_db / 10.0) + aperture_jitter_noise_w(input_tones, jitter_s) / fs_w
+    adc_noise_var = max(0.0, (fs_rms_counts ** 2) * adc_noise_rel - (1.0 / 12.0))
 
     # Upstream Bosma analog thermal noise integrated over Nyquist bandwidth [0, fs/2]
     upstream_var = 0.0
@@ -209,7 +222,7 @@ def compute_adc_fft(
         "peakFreqHz": peak_freq_hz,
         "noiseFloorCounts": noise_floor_counts,
         "freqsHz": [float(f) for f in freqs],
-        "counts": [float(c) for c in counts],
+        "counts": [float(f"{c:.6g}") for c in counts],  # long captures: keep the payload small
     }
 
 
@@ -237,10 +250,11 @@ def process_dac(
             )
         )
         for k in range(1, n_images + 1):
-            for f_img in (abs(k * fs_hz - t.freq_hz), k * fs_hz + t.freq_hz):
+            for f_signed in (t.freq_hz - k * fs_hz, t.freq_hz + k * fs_hz):
+                f_img, w_src, lineage = positive_frequency(f_signed, t.wave, t.lineage)
                 xi = f_img / fs_hz
                 s_img = abs(math.sin(math.pi * xi) / (math.pi * xi)) if xi > 1e-9 else 1.0
-                w_img = t.wave * s_img
+                w_img = w_src * s_img
                 if watts_to_dbm(abs(w_img) ** 2) >= floor_dbm:
                     out_tones.append(
                         Tone(
@@ -248,7 +262,7 @@ def process_dac(
                             wave=w_img,
                             category="image",
                             provenance=f"{node_id} image (k={k})",
-                            lineage=t.lineage,
+                            lineage=lineage,
                         )
                     )
 

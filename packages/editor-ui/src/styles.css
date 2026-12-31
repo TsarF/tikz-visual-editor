@@ -1204,6 +1204,7 @@ code,
   font-size: 11px;
 }
 
+.text-input.error-border,
 .select-input.error-border {
   border-color: #ef4444;
 }

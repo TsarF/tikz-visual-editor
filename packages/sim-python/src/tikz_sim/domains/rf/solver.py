@@ -2,17 +2,25 @@
 
 from __future__ import annotations
 
+import cmath
 import copy
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 
 from ...parts_loader import PartsLibrary, load_custom_python_callable, resolve_relative_file
 from .channel import compute_link_propagation
-from .filters import eval_filter_group_delay_s
-from .mixed_signal import compute_adc_fft, process_adc, process_dac
+from .cascade import build_cascade, stage_badges as build_stage_badges
+from .mixed_signal import (
+    MAX_CAPTURE_SAMPLES,
+    MIN_CAPTURE_SAMPLES,
+    capture_samples,
+    compute_adc_fft,
+    process_adc,
+    process_dac,
+)
 from .mixer import process_mixer_mixing
 from .models import (
     BOLTZMANN_K,
@@ -25,20 +33,28 @@ from .models import (
     Tone,
     combine_tones,
     dbm_to_wave_amp,
-    lin_pow_to_db,
     safe_vswr,
     tone_bucket_hz,
+    tone_key,
     watts_to_dbm,
 )
 from .nonlinear import process_amp_nonlinear
+from .noise import MixerNoiseState, NoiseSolver
 from .phase_noise import (
-    compute_reciprocal_mixing_noise_dbm_hz,
     eval_coherent_phase_noise_dbc_hz,
     eval_source_phase_noise_dbc_hz,
     integrate_phase_jitter,
     load_phase_noise_csv,
 )
-from .sparam import build_global_network, solve_noise_cov, solve_waves
+from .chirp import (
+    apply_snapshot,
+    check_chirp_limits,
+    default_snapshot_s,
+    merge_chirp_layers,
+    resolve_chirps,
+    tone_slope_hz_per_s,
+)
+from .sparam import build_global_network
 
 
 def infer_rf_model(node: dict[str, Any]) -> str | None:
@@ -99,6 +115,30 @@ def get_port_spec(model: str) -> dict[str, Any]:
 
 def _endpoint_key(ref: dict[str, Any]) -> str:
     return str(ref.get("portId") or ref.get("anchor") or "center")
+
+
+def _is_number(v: Any) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _validate_node_chirp(node: dict[str, Any], nodes_by_id: dict[str, Any]) -> list[dict[str, Any]]:
+    """Check the chirp fields stored on the node itself (part values are merged in later)."""
+    nid = node["id"]
+    chirp = ((node.get("sim") or {}).get("params") or {}).get("chirp")
+    if not isinstance(chirp, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for key in ("startHz", "stopHz", "rampS"):
+        v = chirp.get(key)
+        if v is not None and not (_is_number(v) and v > 0):
+            out.append({"severity": "error", "code": "INVALID_CHIRP", "nodeId": nid, "message": f'Source "{nid}" chirp {key} must be greater than 0.'})
+    idle = chirp.get("idleS")
+    if idle is not None and not (_is_number(idle) and idle >= 0):
+        out.append({"severity": "error", "code": "INVALID_CHIRP", "nodeId": nid, "message": f'Source "{nid}" chirp idleS must be 0 or more.'})
+    sync = chirp.get("syncTo")
+    if sync and (sync == nid or sync not in nodes_by_id):
+        out.append({"severity": "error", "code": "INVALID_CHIRP", "nodeId": nid, "message": f'Source "{nid}" chirp syncTo "{sync}" must name another source.'})
+    return out
 
 
 def validate_rf_diagram(diagram: dict[str, Any]) -> dict[str, Any]:
@@ -196,6 +236,9 @@ def validate_rf_diagram(diagram: dict[str, Any]) -> dict[str, Any]:
                     }
                 )
 
+        if model == "source":
+            diagnostics.extend(_validate_node_chirp(node, nodes_by_id))
+
     if source_count == 0:
         diagnostics.append(
             {
@@ -206,7 +249,54 @@ def validate_rf_diagram(diagram: dict[str, Any]) -> dict[str, Any]:
         )
 
     rf_cfg = (diagram.get("diagramSim") or {}).get("rf") or {}
+    seen_link_ids: set[str] = set()
     for link in rf_cfg.get("wirelessLinks") or []:
+        lid = str(link.get("id"))
+        if lid in seen_link_ids:
+            diagnostics.append(
+                {
+                    "severity": "warning",
+                    "code": "DUPLICATE_LINK_ID",
+                    "message": f"More than one wireless link is called '{lid}'; their tones cannot be told apart by name.",
+                }
+            )
+        seen_link_ids.add(lid)
+        if link.get("chirpSlopeHzPerS") is not None:
+            diagnostics.append(
+                {
+                    "severity": "warning",
+                    "code": "LINK_SLOPE_IGNORED",
+                    "message": f"Wireless link '{lid}': chirpSlopeHzPerS is ignored; the slope now comes from the chirping source.",
+                    "suggestion": "Set the chirp on the source node and remove this field.",
+                }
+            )
+        rcs = link.get("rcsM2")
+        if link.get("mode") == "radar_target" and rcs is not None and not (_is_number(rcs) and rcs > 0):
+            diagnostics.append(
+                {
+                    "severity": "error",
+                    "code": "INVALID_WIRELESS_LINK",
+                    "message": f"Radar link '{lid}' requires rcsM2 > 0.",
+                }
+            )
+        if link.get("mode") == "isolation":
+            iso = link.get("isolationDb")
+            if not (_is_number(iso) and iso >= 0):
+                diagnostics.append(
+                    {
+                        "severity": "error",
+                        "code": "INVALID_WIRELESS_LINK",
+                        "message": f"Antenna isolation '{lid}' requires isolationDb of 0 or more.",
+                    }
+                )
+            if link.get("txNodeId") == link.get("rxNodeId"):
+                diagnostics.append(
+                    {
+                        "severity": "error",
+                        "code": "INVALID_WIRELESS_LINK",
+                        "message": f"Antenna isolation '{lid}' needs two different antennas.",
+                    }
+                )
         if link.get("txNodeId") not in nodes_by_id:
             diagnostics.append(
                 {
@@ -235,9 +325,9 @@ def _default_params_for_model(model: str, kind: str) -> dict[str, Any]:
     if model == "source":
         return {"freqHz": 1.0e9, "powerDbm": 0.0, "outputReturnLossDb": 14.0}
     if model == "amp":
-        return {"gainDb": 15.0, "nfDb": 3.0, "p1dbOutDbm": 18.0, "psatDbm": 20.0, "oip3Dbm": 30.0, "s11Db": -14.0, "s22Db": -14.0, "s12Db": -30.0}
+        return {"gainDb": 15.0, "nfDb": 3.0, "p1dbOutDbm": 18.0, "oip3Dbm": 30.0, "s11Db": -14.0, "s22Db": -14.0, "s12Db": -30.0}
     if model == "mixer":
-        return {"conversionLossDb": 6.5, "loDriveNominalDbm": 7.0, "p1dbInDbm": 1.0, "iip3Dbm": 14.0, "nfDb": 7.0, "loToRfIsolationDb": 34.0, "loToIfIsolationDb": 28.0, "rfToIfIsolationDb": 25.0}
+        return {"conversionLossDb": 6.5, "loDriveNominalDbm": 7.0, "p1dbInDbm": 1.0, "iip3Dbm": 14.0, "loToRfIsolationDb": 34.0, "loToIfIsolationDb": 28.0, "rfToIfIsolationDb": 25.0}
     if model == "filter":
         ft = "highpass" if kind == "hpf" else "bandpass" if kind == "bpf" else "lowpass"
         base: dict[str, Any] = {"filterType": ft, "topology": "butterworth", "order": 5, "insertionLossDb": 0.6, "returnLossDb": 16.0}
@@ -274,6 +364,8 @@ def build_netlist(
     blocks: dict[str, RfBlock] = {}
     taps: set[str] = set()
     warnings: list[dict[str, Any]] = []
+    raw_chirps: dict[str, dict[str, Any]] = {}
+    freq_ranges: dict[str, Any] = {}
 
     for node in diagram.get("nodes") or []:
         nid = node["id"]
@@ -294,10 +386,18 @@ def build_netlist(
             warnings.append({"severity": "warning", "code": "PART_NOT_FOUND", "nodeId": nid, "message": f"Part '{part_id}' not found; using defaults/overrides."})
 
         merged_params = _default_params_for_model(model, kind)
+        param_layers: list[dict[str, Any]] = []
         if part_data and isinstance((part_data.get("model") or {}).get("params"), dict):
-            merged_params.update(copy.deepcopy(part_data["model"]["params"]))
+            param_layers.append(part_data["model"]["params"])
         if isinstance(sim.get("params"), dict):
-            merged_params.update(copy.deepcopy(sim["params"]))
+            param_layers.append(sim["params"])
+        for layer in param_layers:
+            merged_params.update(copy.deepcopy(layer))
+        if model == "source":
+            chirp_cfg = merge_chirp_layers([{"freqHz": merged_params.get("freqHz")}, *param_layers])
+            if chirp_cfg:
+                raw_chirps[nid] = chirp_cfg
+                freq_ranges[nid] = (part_data or {}).get("frequencyRangeHz")
 
         spec = get_port_spec(model)
         ep_to_role: dict[str, str] = dict(sim.get("portRoles") or {})
@@ -323,6 +423,8 @@ def build_netlist(
             ports = ["in", "out"]
 
         touchstone = sim.get("touchstonePath") or ((part_data or {}).get("sParams") or {}).get("touchstonePath")
+        if sim.get("useTouchstone") is False:  # simulate from params instead of the measured file
+            touchstone = None
 
         blocks[nid] = RfBlock(
             node_id=nid,
@@ -368,7 +470,17 @@ def build_netlist(
 
     sweep_cfg = copy.deepcopy(sweep_override if sweep_override else (rf_cfg.get("sweep") or {"mode": "single"}))
 
-    return RfNetlist(
+    chirps = resolve_chirps(raw_chirps, warnings)
+    nominal_hz: dict[str, float] = {}
+    for nid, spec in chirps.items():
+        nominal_hz[nid] = float(blocks[nid].params.get("freqHz") or 0.0)
+        check_chirp_limits(nid, spec, blocks[nid].params, freq_ranges.get(nid), warnings)
+    snapshot = rf_cfg.get("snapshotS")
+    if not _is_number(snapshot):
+        connected = {n for e in edges for n in (e.src_node, e.tgt_node)}
+        snapshot = default_snapshot_s(chirps, nominal_hz, connected)
+
+    netlist = RfNetlist(
         blocks=blocks,
         edges=edges,
         taps=taps,
@@ -386,18 +498,45 @@ def build_netlist(
         wireless_links=list(rf_cfg.get("wirelessLinks") or []),
         sweep=sweep_cfg,
         warnings=warnings,
+        chirps=chirps,
     )
+    apply_snapshot(netlist, float(snapshot))
+    return netlist
+
+
+def _warn_adc_capture(netlist: RfNetlist, nid: str, params: dict[str, Any], in_tones: list[Tone]) -> None:
+    """Flag captures that were adjusted, or that outlast the chirp they are meant to sample."""
+    n = capture_samples(params)
+    requested = params.get("fftSize")
+    if requested is not None and requested != n:
+        netlist.warnings.append(
+            {"severity": "warning", "code": "ADC_CAPTURE_ADJUSTED", "nodeId": nid, "message": f"ADC '{nid}': {requested} samples requested, {n} used (allowed: {MIN_CAPTURE_SAMPLES} to {MAX_CAPTURE_SAMPLES})."}
+        )
+    source_ids = {term.source_id for t in in_tones for term in t.lineage}
+    ramps = [spec.ramp_s for sid, spec in netlist.chirps.items() if sid in source_ids and spec.bandwidth_hz > 0]
+    fs_hz = max(1.0, float(params.get("sampleRateHz", 40e6)))
+    if ramps and n / fs_hz > min(ramps) * (1.0 + 1e-6):
+        netlist.warnings.append(
+            {
+                "severity": "warning",
+                "code": "ADC_CAPTURE_EXCEEDS_RAMP",
+                "nodeId": nid,
+                "message": f"ADC '{nid}': the {n / fs_hz * 1e6:.6g} us capture outlasts the {min(ramps) * 1e6:.6g} us chirp ramp. The FFT assumes the ramp keeps going, so targets look sharper than one ramp can resolve. Use {int(min(ramps) * fs_hz * (1 + 1e-9))} samples or fewer.",
+            }
+        )
 
 
 def _solve_operating_point(
     netlist: RfNetlist,
     diagram_dir: str | None = None,
     parts_dir: Path | None = None,
+    detail: bool = True,
 ) -> dict[str, Any]:
     """
     Core iterative spectral + full N-port S-parameter wave solver with Bosma noise waves,
     nonlinear amps, MxN mixers, ADC/DAC, custom Python blocks, wireless/radar links,
-    and coherent source-ID phase-noise tracking.
+    and coherent source-ID phase-noise tracking. detail=False skips noise and the ADC FFT, which
+    sweeps do not use.
     """
     floor = netlist.spur_floor_dbm
     bw_hz = max(1.0, netlist.bandwidth_hz)
@@ -410,9 +549,26 @@ def _solve_operating_point(
         key = tone_bucket_hz(max(freq_hz, 1.0), tol_hz=10.0)
         cached = net_cache.get(key)
         if cached is None:
-            cached = build_global_network(netlist, max(freq_hz, 1.0), diagram_dir, parts_dir, include_noise=True)
+            cached = build_global_network(netlist, max(freq_hz, 1.0), diagram_dir, parts_dir, include_noise=detail)
             net_cache[key] = cached
         return cached
+
+    delay_net_cache: dict[float, Any] = {}
+
+    def path_delays(net: Any, injected: list[int], t_a: np.ndarray, t_b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Group delay (s) from each injecting port to every port, from the phase slope of its transfer."""
+        df = min(1.0e3, 1.0e-3 * net.freq_hz)
+        shifted = delay_net_cache.get(net.freq_hz)
+        if shifted is None:
+            shifted = build_global_network(netlist, net.freq_hz + df, diagram_dir, parts_dir, include_noise=False)
+            delay_net_cache[net.freq_hz] = shifted
+        b2 = shifted.m_inv[:, injected]
+        a2 = shifted.gamma @ b2
+
+        def delay(t1: np.ndarray, t2: np.ndarray) -> np.ndarray:
+            return np.clip(-np.angle(t2 * t1.conj()) / (2.0 * math.pi * df), 0.0, None)
+
+        return delay(t_a, a2), delay(t_b, b2)
 
     # Phase noise evaluators per source
     source_pn_fns: dict[str, Any] = {}
@@ -467,8 +623,10 @@ def _solve_operating_point(
     port_outgoing: dict[tuple[str, str], list[Tone]] = {}
     stage_metrics: dict[str, dict[str, Any]] = {}
     link_summaries: list[dict[str, Any]] = []
-    block_extra_noise_dbm_hz: dict[tuple[str, str], float] = {}
-    max_iters = 10
+    link_tones: dict[tuple[str, str], list[Tone]] = {}
+    # A tone advances through one frequency-converting or nonlinear stage per pass
+    staged = sum(b.rf_model in ("amp", "mixer", "freq_mult", "dac", "custom_py") for b in netlist.blocks.values())
+    max_iters = max(10, staged + len(netlist.wireless_links) + 5)
 
     def _propagate_waves(
         nl_inj: dict[tuple[str, str], list[Tone]],
@@ -479,11 +637,11 @@ def _solve_operating_point(
         for k, v in nl_inj.items():
             combined_inj.setdefault(k, []).extend(v)
 
-        # Group injections by frequency bucket and run EXACT N-port wave solver at each frequency
-        freq_buckets: dict[int, tuple[float, dict[tuple[str, str], Tone]]] = {}
+        # Group injections by frequency + lineage and run EXACT N-port wave solver for each group
+        freq_buckets: dict[Any, tuple[float, dict[tuple[str, str], Tone]]] = {}
         for port_key, tone_list in combined_inj.items():
             for t in tone_list:
-                bk = tone_bucket_hz(t.freq_hz, tol_hz=10.0)
+                bk = tone_key(t, tol_hz=10.0)
                 if bk not in freq_buckets:
                     freq_buckets[bk] = (t.freq_hz, {})
                 _f_rep, map_p = freq_buckets[bk]
@@ -502,20 +660,26 @@ def _solve_operating_point(
 
         for _bk, (f_hz, port_tone_map) in freq_buckets.items():
             net = get_net(f_hz)
-            wave_inj = {pk: t.wave for pk, t in port_tone_map.items()}
-            # Representative provenance & lineage for this frequency bucket from dominant injector
-            dom_tone = max(port_tone_map.values(), key=lambda t: t.power_w)
-            a_vec, b_vec = solve_waves(net, wave_inj)
-            for idx, pk in enumerate(net.port_list):
-                pa = watts_to_dbm(abs(a_vec[idx]) ** 2)
-                if pa >= floor:
-                    new_incident.setdefault(pk, []).append(
-                        Tone(f_hz, a_vec[idx], dom_tone.category, dom_tone.provenance, dom_tone.lineage)
-                    )
-                pb = watts_to_dbm(abs(b_vec[idx]) ** 2)
-                if pb >= floor:
-                    new_outgoing.setdefault(pk, []).append(
-                        Tone(f_hz, b_vec[idx], dom_tone.category, dom_tone.provenance, dom_tone.lineage)
+            injectors = [(net.port_index[pk], t) for pk, t in port_tone_map.items() if pk in net.port_index]
+            if not injectors:
+                continue
+            injected = [i for i, _t in injectors]
+            waves = np.array([t.wave for _i, t in injectors])
+            t_b = net.m_inv[:, injected]
+            t_a = net.gamma @ t_b
+            tau_a, tau_b = path_delays(net, injected, t_a, t_b)
+            for transfer, tau, result in ((t_a, tau_a, new_incident), (t_b, tau_b, new_outgoing)):
+                parts = transfer * waves
+                total = parts.sum(axis=1)
+                # Each port takes name, lineage and path delay from whichever injector dominates there
+                dominant = np.argmax(np.abs(parts), axis=1)
+                for idx, pk in enumerate(net.port_list):
+                    if watts_to_dbm(abs(total[idx]) ** 2) < floor:
+                        continue
+                    k = int(dominant[idx])
+                    src = injectors[k][1]
+                    result.setdefault(pk, []).append(
+                        Tone(f_hz, complex(total[idx]), src.category, src.provenance, src.with_shift(float(tau[idx, k])))
                     )
 
         return (
@@ -527,17 +691,22 @@ def _solve_operating_point(
         prev_map: dict[tuple[str, str], list[Tone]],
         next_map: dict[tuple[str, str], list[Tone]],
     ) -> float:
-        if set(prev_map.keys()) != set(next_map.keys()):
-            return float("inf")
         max_delta = 0.0
-        for pk, next_tones in next_map.items():
-            prev_by_bk = {tone_bucket_hz(t.freq_hz, 10.0): t.power_dbm for t in prev_map.get(pk, [])}
-            next_by_bk = {tone_bucket_hz(t.freq_hz, 10.0): t.power_dbm for t in next_tones}
-            if set(prev_by_bk.keys()) != set(next_by_bk.keys()):
-                return float("inf")
-            for bk, p_next in next_by_bk.items():
-                max_delta = max(max_delta, abs(p_next - prev_by_bk[bk]))
+        for pk in prev_map.keys() | next_map.keys():
+            prev_by_bk = {tone_key(t, 10.0): t.power_dbm for t in prev_map.get(pk, [])}
+            next_by_bk = {tone_key(t, 10.0): t.power_dbm for t in next_map.get(pk, [])}
+            for bk in prev_by_bk.keys() | next_by_bk.keys():
+                p_prev, p_next = prev_by_bk.get(bk), next_by_bk.get(bk)
+                if p_prev is not None and p_next is not None:
+                    max_delta = max(max_delta, abs(p_next - p_prev))
+                elif max(p_prev or -math.inf, p_next or -math.inf) > floor + 3.0:
+                    return float("inf")  # a tone came or went (ones hovering at the floor do not count)
         return max_delta
+
+    def small_signal(nid: str, freq_hz: float) -> complex:
+        """The S21 the wave solver already applies between this block's in and out ports."""
+        net = get_net(freq_hz)
+        return complex(net.s_blk[net.port_index[(nid, "out")], net.port_index[(nid, "in")]])
 
     # Track per-block nonlinear residual injections separately from linear S-matrix pass-through
     nonlinear_injections: dict[tuple[str, str], list[Tone]] = {}
@@ -555,31 +724,35 @@ def _solve_operating_point(
                 in_tones = port_incident.get((nid, "in"), [])
                 if not in_tones:
                     continue
+                amp_params = blk.params
+                if blk.touchstone_path:  # measured gain, not the nominal one, drives compression
+                    f_dom = max(in_tones, key=lambda t: t.power_w).freq_hz
+                    amp_params = {**amp_params, "gainDb": 20.0 * math.log10(max(abs(small_signal(nid, f_dom)), 1e-15))}
                 out_tones, m = process_amp_nonlinear(
                     in_tones,
-                    blk.params,
+                    amp_params,
                     max_harmonic_order=netlist.max_harmonic_order,
                     max_im_order=netlist.max_im_order,
                     floor_dbm=floor,
                     node_id=nid,
                 )
                 stage_metrics[nid] = m
-                # Inject delta (nonlinear output - small-signal S21 * in_tones) so linear S-matrix is not double-counted
+                # The wave solver already passes S21 * input. Inject only what differs from that:
+                # the change in gain and phase from compression, plus any distortion products.
                 delta_tones: list[Tone] = []
-                in_by_bk = {tone_bucket_hz(t.freq_hz, 10.0): t for t in in_tones}
-                delay_s = float(blk.params.get("delayS", 0.0))
-                g0_mag = 10.0 ** (float(blk.params.get("gainDb", 15.0)) / 20.0)
+                in_by_bk = {tone_key(t, 10.0): t for t in in_tones}
+                delay_s = float(amp_params.get("delayS", 0.0))
+                comp = cmath.rect(10.0 ** (-m["compressionDb"] / 20.0), math.radians(m["amPmDeg"]))
+                g0_mag = 10.0 ** (m["gainSmallSignalDb"] / 20.0)
                 for ot in out_tones:
-                    bk = tone_bucket_hz(ot.freq_hz, 10.0)
-                    if bk in in_by_bk:
-                        it = in_by_bk[bk]
-                        phase = -2.0 * math.pi * ot.freq_hz * delay_s
-                        lin_wave = it.wave * g0_mag * complex(math.cos(phase), math.sin(phase))
-                        diff = ot.wave - lin_wave
-                        if abs(diff) > 1e-12:
-                            delta_tones.append(Tone(ot.freq_hz, diff, ot.category, ot.provenance, ot.lineage))
-                    else:
+                    it = in_by_bk.get(tone_key(ot, 10.0))
+                    if it is None:
                         delta_tones.append(ot)
+                        continue
+                    modelled = it.wave * g0_mag * comp * cmath.exp(-2j * math.pi * it.freq_hz * delay_s)
+                    diff = (ot.wave - modelled) + (comp - 1.0) * small_signal(nid, it.freq_hz) * it.wave
+                    if abs(diff) > 1e-12:
+                        delta_tones.append(Tone(ot.freq_hz, diff, ot.category, ot.provenance, ot.lineage))
                 if delta_tones:
                     next_nl[(nid, "out")] = delta_tones
 
@@ -596,6 +769,7 @@ def _solve_operating_point(
                     max_n=netlist.max_mixer_n,
                     floor_dbm=floor,
                     node_id=nid,
+                    max_im=netlist.max_im_order,
                 )
                 stage_metrics[nid] = m
                 # Exclude linear LO->IF, LO->RF, and RF->IF leakages already propagated by the 3x3 mixer S-matrix
@@ -607,26 +781,6 @@ def _solve_operating_point(
                 if nl_if_tones:
                     next_nl[(nid, "if")] = nl_if_tones
 
-                # Reciprocal mixing noise density from off-channel blockers against LO phase noise skirt
-                if lo_in and len(rf_in) > 1:
-                    dom_lo = max(lo_in, key=lambda t: t.power_w)
-                    dom_rf = max(rf_in, key=lambda t: t.power_w)
-                    blockers = [t for t in rf_in if abs(t.freq_hz - dom_rf.freq_hz) > 100.0]
-                    # Pick primary LO source id
-                    lo_src_id = dom_lo.lineage[0].source_id if dom_lo.lineage else None
-                    pn_fn = source_pn_fns.get(lo_src_id) if lo_src_id else None
-                    if blockers and pn_fn is not None:
-                        recip_dbm_hz = compute_reciprocal_mixing_noise_dbm_hz(
-                            blockers,
-                            dom_lo.freq_hz,
-                            float(m.get("conversionLossDb", 6.5)),
-                            pn_fn,
-                            desired_rf_freq_hz=dom_rf.freq_hz,
-                        )
-                        if recip_dbm_hz > -250.0:
-                            block_extra_noise_dbm_hz[(nid, "if")] = recip_dbm_hz
-                            m["reciprocalNoiseDbmHz"] = recip_dbm_hz
-
             elif rm == "freq_mult":
                 in_tones = port_incident.get((nid, "in"), [])
                 mult = max(2, int(blk.params.get("multiplier", 2)))
@@ -636,7 +790,8 @@ def _solve_operating_point(
                     p_out = t.power_dbm - cl_db
                     if p_out >= floor:
                         lin = tuple(SourcePathTerm(s.source_id, s.mult * mult, s.delay_s) for s in t.lineage)
-                        out_t.append(Tone(t.freq_hz * mult, dbm_to_wave_amp(p_out), "harmonic", f"{nid} ×{mult}", lin))
+                        wave = cmath.rect(dbm_to_wave_amp(p_out), mult * cmath.phase(t.wave))
+                        out_t.append(Tone(t.freq_hz * mult, wave, "harmonic", f"{nid} ×{mult}", lin))
                 if out_t:
                     next_nl[(nid, "out")] = out_t
                     stage_metrics[nid] = {"multiplier": mult, "conversionLossDb": cl_db}
@@ -666,20 +821,30 @@ def _solve_operating_point(
                     )
                     res = fn(
                         mode="process_tones",
-                        tones=[{"freqHz": t.freq_hz, "waveReal": t.wave.real, "waveImag": t.wave.imag, "powerDbm": t.power_dbm, "provenance": t.provenance} for t in in_tones],
+                        tones=[{"freqHz": t.freq_hz, "waveReal": t.wave.real, "waveImag": t.wave.imag, "powerDbm": t.power_dbm, "provenance": t.provenance, "slopeHzPerS": tone_slope_hz_per_s(t, netlist.source_slopes)} for t in in_tones],
                         params={**blk.params, **(blk.custom_py.get("params") or {})},
                     )
                     if isinstance(res, dict) and isinstance(res.get("tones"), list):
+                        # A tone returned at an input frequency keeps that input's oscillator lineage
+                        # (and with it its chirp slope); custom blocks do not have to handle lineage.
+                        in_lineage = {tone_bucket_hz(t.freq_hz, 10.0): t.lineage for t in sorted(in_tones, key=lambda t: t.power_w)}
                         out_t = [
                             Tone(
                                 freq_hz=float(rt["freqHz"]),
                                 wave=complex(float(rt.get("waveReal", dbm_to_wave_amp(float(rt.get("powerDbm", -100))))), float(rt.get("waveImag", 0.0))),
                                 category=str(rt.get("category", "fundamental")),
                                 provenance=str(rt.get("provenance", f"{nid} custom")),
+                                lineage=in_lineage.get(tone_bucket_hz(float(rt["freqHz"]), 10.0), ()),
                             )
                             for rt in res["tones"]
                         ]
-                        next_nl[(nid, "out")] = out_t
+                        # process_tones gives the complete output, but the wave solver already passes
+                        # S21 * input: take that off so it is not counted twice.
+                        out_t += [
+                            Tone(t.freq_hz, -small_signal(nid, t.freq_hz) * t.wave, t.category, t.provenance, t.lineage)
+                            for t in in_tones
+                        ]
+                        next_nl[(nid, "out")] = combine_tones(out_t, floor_dbm=floor, tol_hz=10.0)
                         if isinstance(res.get("metrics"), dict):
                             stage_metrics[nid] = res["metrics"]
                 except Exception as exc:
@@ -687,6 +852,7 @@ def _solve_operating_point(
 
         # Propagate wireless & radar links from TX antenna incident tones -> RX antenna injections
         link_summaries = []
+        link_tones = {}
         for link in netlist.wireless_links:
             tx_id = link.get("txNodeId")
             rx_id = link.get("rxNodeId")
@@ -695,23 +861,19 @@ def _solve_operating_point(
             tx_blk = netlist.blocks[tx_id]
             rx_blk = netlist.blocks[rx_id]
             tx_tones = port_incident.get((tx_id, "rf"), [])
-            # Auto-inherit chirpSlopeHzPerS from diagram source if radar link omitted it
-            link_eff = dict(link)
-            if link_eff.get("mode") == "radar_target" and not link_eff.get("chirpSlopeHzPerS"):
-                for s_blk in netlist.blocks.values():
-                    if s_blk.rf_model == "source" and s_blk.params.get("chirpSlopeHzPerS"):
-                        link_eff["chirpSlopeHzPerS"] = float(s_blk.params["chirpSlopeHzPerS"])
-                        break
             rx_tones, lsum = compute_link_propagation(
-                link_eff,
+                link,
                 tx_tones,
                 tx_gain_dbi=float(tx_blk.params.get("gainDbi", 0.0)),
                 rx_gain_dbi=float(rx_blk.params.get("gainDbi", 0.0)),
                 floor_dbm=floor,
+                source_slopes=netlist.source_slopes,
             )
             link_summaries.append(lsum)
             if rx_tones:
                 next_nl.setdefault((rx_id, "rf"), []).extend(rx_tones)
+                if link.get("mode") != "isolation":  # the budget follows the wanted signal, not the leak
+                    link_tones.setdefault((rx_id, "rf"), []).extend(rx_tones)
 
         # Check full-port convergence across all tones
         max_delta = _nl_max_delta_db(nonlinear_injections, next_nl)
@@ -723,6 +885,9 @@ def _solve_operating_point(
     # Always propagate final nonlinear injections through the N-port wave solver
     # (so tones created on the last iteration, e.g. RX homodyne IF beat, reach downstream probes & ADC)
     if not converged:
+        netlist.warnings.append(
+            {"severity": "warning", "code": "NOT_CONVERGED", "message": f"The tone levels had not settled after {max_iters} passes; treat this result as approximate."}
+        )
         port_incident, port_outgoing = _propagate_waves(nonlinear_injections)
         for nid, blk in netlist.blocks.items():
             if blk.rf_model == "adc":
@@ -739,8 +904,27 @@ def _solve_operating_point(
         if blk.rf_model == "adc" and (nid, "adc_digital") in nonlinear_injections:
             port_outgoing[(nid, "digital")] = combine_tones(nonlinear_injections[(nid, "adc_digital")], floor_dbm=floor)
 
-    # Bosma noise wave analysis at reference frequency of dominant tone per block/edge
-    # Determine primary carrier frequency for each node
+    # Noise at each probe: Bosma waves plus frequency conversion and LO noise in the mixers
+    mixer_states: dict[str, MixerNoiseState] = {}
+    for nid, blk in netlist.blocks.items():
+        lo_in = port_incident.get((nid, "lo"), []) if blk.rf_model == "mixer" else []
+        if lo_in and nid in stage_metrics:
+            m = stage_metrics[nid]
+            mixer_states[nid] = MixerNoiseState(
+                lo_tone=max(lo_in, key=lambda t: t.power_w),
+                rf_tones=port_incident.get((nid, "rf"), []),
+                conversion_loss_db=float(m["conversionLossDb"]) + float(m["compressionDb"]),
+                noise_figure_db=float(m["noiseFigureDb"]),
+                image_rejection_db=max(0.0, float(blk.params.get("imageRejectionDb", 0.0))),
+            )
+    noise = NoiseSolver(netlist, get_net, mixer_states, source_pn_fns)
+    if detail:
+        for nid, st in mixer_states.items():
+            # Worst reciprocal-mixing floor seen by any converted RF tone
+            levels = [noise.reciprocal_w_hz(nid, abs(t.freq_hz - st.lo_tone.freq_hz)) for t in st.rf_tones]
+            if max(levels, default=0.0) > 0.0:
+                stage_metrics[nid]["reciprocalNoiseDbmHz"] = watts_to_dbm(max(levels))
+
     def pick_ref_freq(tones: list[Tone], fallback: float = 1e9) -> float:
         if not tones:
             return fallback
@@ -748,10 +932,8 @@ def _solve_operating_point(
 
     # Build probe spectra for every edge and key ports
     probes: dict[str, dict[str, Any]] = {}
-    cascade_rows: list[dict[str, Any]] = []
-    stage_badges: dict[str, dict[str, Any]] = {}
 
-    def serialize_tones(tones: list[Tone], f_noise_dbm_hz: float) -> list[dict[str, Any]]:
+    def serialize_tones(tones: list[Tone], noise_at: Callable[[float], float]) -> list[dict[str, Any]]:
         out = []
         for t in tones:
             out.append(
@@ -765,21 +947,22 @@ def _solve_operating_point(
                         {"sourceId": s.source_id, "mult": s.mult, "delayS": s.delay_s}
                         for s in t.lineage
                     ],
-                    "snrDb": float(t.power_dbm - (f_noise_dbm_hz + 10.0 * math.log10(bw_hz))),
+                    "slopeHzPerS": tone_slope_hz_per_s(t, netlist.source_slopes),
+                    "snrDb": float(t.power_dbm - (noise_at(t.freq_hz) + 10.0 * math.log10(bw_hz))),
                 }
             )
         return out
 
-    # Solve Bosma noise once per distinct dominant frequency
-    noise_cov_cache: dict[int, tuple[Any, np.ndarray, np.ndarray]] = {}
+    def noise_reader(port: tuple[str, str] | None, incident: bool) -> Callable[[float], float]:
+        """Noise density (dBm/Hz) versus frequency at one port, on the same side as its tones."""
 
-    def get_noise_solution(freq_hz: float):
-        bk = tone_bucket_hz(max(freq_hz, 1.0), tol_hz=1000.0)
-        if bk not in noise_cov_cache:
-            net = get_net(max(freq_hz, 1.0))
-            c_a, c_b = solve_noise_cov(net)
-            noise_cov_cache[bk] = (net, c_a, c_b)
-        return noise_cov_cache[bk]
+        def read(freq_hz: float) -> float:
+            if port is None or not detail:
+                return kT_dbm_hz
+            w_hz = noise.incident_w_hz(port, freq_hz) if incident else noise.outgoing_w_hz(port, freq_hz)
+            return kT_dbm_hz if w_hz is None else watts_to_dbm(max(w_hz, 1e-30))
+
+        return read
 
     # Populate edge probes
     for edge in netlist.edges:
@@ -787,33 +970,28 @@ def _solve_operating_point(
         src_blk = netlist.blocks.get(edge.src_node)
         tgt_blk = netlist.blocks.get(edge.tgt_node)
 
-        # Pick incident tones at target or outgoing from source
-        tones: list[Tone] = []
         src_role = src_blk.endpoint_to_role.get(edge.src_endpoint) if src_blk else None
         tgt_role = tgt_blk.endpoint_to_role.get(edge.tgt_endpoint) if tgt_blk else None
-        if tgt_blk and tgt_role:
-            tones = port_incident.get((tgt_blk.node_id, tgt_role), [])
-        if not tones and src_blk and src_role:
-            tones = port_outgoing.get((src_blk.node_id, src_role), [])
+        if src_blk and not src_role and len(src_blk.ports) == 1:
+            src_role = src_blk.ports[0]
+        if tgt_blk and not tgt_role and len(tgt_blk.ports) == 1:
+            tgt_role = tgt_blk.ports[0]
+        src_port = (edge.src_node, src_role) if src_blk and src_role else None
+        tgt_port = (edge.tgt_node, tgt_role) if tgt_blk and tgt_role else None
+
+        # Read tones and noise at the same place: arriving at the target end of the wire, or
+        # leaving the source end if nothing arrives.
+        tones = port_incident.get(tgt_port, []) if tgt_port else []
+        at_target = bool(tones) or src_port is None
+        if not tones and src_port:
+            tones = port_outgoing.get(src_port, [])
+        noise_at = noise_reader(tgt_port if at_target else src_port, incident=at_target)
 
         ref_f = pick_ref_freq(tones, 1.0e9)
-        net, c_a, c_b = get_noise_solution(ref_f)
-        noise_dbm_hz = kT_dbm_hz
-        vswr_val = 1.0
-        if src_blk and src_role and (src_blk.node_id, src_role) in net.port_index:
-            pi = net.port_index[(src_blk.node_id, src_role)]
-            noise_dbm_hz = watts_to_dbm(max(float(c_b[pi, pi].real), 1e-30))
-            vswr_val = safe_vswr(abs(net.s_blk[pi, pi]))
-        elif tgt_blk and tgt_role and (tgt_blk.node_id, tgt_role) in net.port_index:
-            pi = net.port_index[(tgt_blk.node_id, tgt_role)]
-            noise_dbm_hz = watts_to_dbm(max(float(c_a[pi, pi].real), 1e-30))
-            vswr_val = safe_vswr(abs(net.s_blk[pi, pi]))
-
-        # Fold in reciprocal mixing noise density if this edge exits a mixer IF port
-        if src_blk and src_role and (src_blk.node_id, src_role) in block_extra_noise_dbm_hz:
-            recip_dbm_hz = block_extra_noise_dbm_hz[(src_blk.node_id, src_role)]
-            total_w_hz = 10.0 ** ((noise_dbm_hz - 30.0) / 10.0) + 10.0 ** ((recip_dbm_hz - 30.0) / 10.0)
-            noise_dbm_hz = watts_to_dbm(total_w_hz)
+        noise_dbm_hz = noise_at(ref_f)
+        net = get_net(ref_f)
+        vswr_port = src_port or tgt_port
+        vswr_val = safe_vswr(abs(net.s_blk[net.port_index[vswr_port], net.port_index[vswr_port]])) if vswr_port else 1.0
 
         # Compute phase noise curve L(f) for dominant tone at this probe
         pn_dbc: list[float] = []
@@ -834,7 +1012,7 @@ def _solve_operating_point(
             "noiseFloorDbmHz": noise_dbm_hz,
             "noiseFloorDbm": noise_dbm_hz + 10.0 * math.log10(bw_hz),
             "vswr": vswr_val,
-            "tones": serialize_tones(tones, noise_dbm_hz),
+            "tones": serialize_tones(tones, noise_at),
             "phaseNoise": {
                 "offsetsHz": netlist.phase_noise_offsets_hz,
                 "dbcHz": pn_dbc,
@@ -853,20 +1031,20 @@ def _solve_operating_point(
             fs_counts = float(m.get("fullScaleCounts", 2 ** (int(blk.params.get("bits", 12)) - 1)))
             fs_dbm = float(m.get("fullScaleDbm", blk.params.get("fullScaleDbm", 10.0)))
 
-            # Look up upstream Bosma analog noise PSD at ADC input
-            in_ref_f = pick_ref_freq(in_tones, 1.0e6)
-            in_net, in_c_a, _in_c_b = get_noise_solution(in_ref_f)
-            in_noise_dbm_hz = kT_dbm_hz
-            if (nid, "in") in in_net.port_index:
-                pi = in_net.port_index[(nid, "in")]
-                in_noise_dbm_hz = watts_to_dbm(max(float(in_c_a[pi, pi].real), 1e-30))
+            # The digital floor is the ADC's own noise plus whatever noise arrives at its input
+            in_noise_dbm_hz = noise_reader((nid, "in"), incident=True)(pick_ref_freq(in_tones, 1.0e6))
+            nf_dbm_hz = watts_to_dbm(10.0 ** ((nf_dbm_hz - 30.0) / 10.0) + 10.0 ** ((in_noise_dbm_hz - 30.0) / 10.0))
 
-            adc_fft = compute_adc_fft(
-                in_tones,
-                blk.params,
-                input_noise_dbm_hz=in_noise_dbm_hz,
-            )
-            serialized_dt = serialize_tones(dt, nf_dbm_hz)
+            adc_fft = None
+            if detail:
+                adc_fft = compute_adc_fft(
+                    in_tones,
+                    blk.params,
+                    input_noise_dbm_hz=in_noise_dbm_hz,
+                    tone_slopes_hz_per_s=[tone_slope_hz_per_s(t, netlist.source_slopes) for t in in_tones],
+                )
+                _warn_adc_capture(netlist, nid, blk.params, in_tones)
+            serialized_dt = serialize_tones(dt, lambda _f, n=nf_dbm_hz: n)
             for st in serialized_dt:
                 st["counts"] = float(fs_counts * (10.0 ** ((st["powerDbm"] - fs_dbm) / 20.0)))
 
@@ -883,175 +1061,63 @@ def _solve_operating_point(
                 "phaseNoise": {"offsetsHz": netlist.phase_noise_offsets_hz, "dbcHz": [], "jitter": {"rmsRad": 0.0, "rmsDeg": 0.0, "rmsSeconds": 0.0}},
             }
 
-    # Build stage metrics, warnings, and cascade budget rows
-    cum_gain_db = 0.0
-    cum_nf_lin = 1.0
-    prev_gain_lin = 1.0
-    ordered_ids = _topological_stage_order(netlist)
-    for nid in ordered_ids:
-        blk = netlist.blocks[nid]
-        m = stage_metrics.get(nid, {})
-        warnings_list: list[str] = []
-
-        if blk.rf_model == "source":
-            p_out = float(blk.params.get("powerDbm", 0.0))
-            stage_badges[nid] = {"metric": f"{p_out:+.1f} dBm", "warnings": []}
-            cascade_rows.append({"nodeId": nid, "model": "source", "gainDb": 0.0, "nfDb": 0.0, "pOutDbm": p_out, "cumGainDb": 0.0, "cumNfDb": 0.0, "vswr": 1.0, "warnings": []})
-            continue
-
-        if blk.rf_model == "amp":
-            g_db = float(m.get("gainEffectiveDb", blk.params.get("gainDb", 0.0)))
-            nf_db = float(blk.params.get("nfDb", 3.0))
-            in_t = port_incident.get((nid, "in"), [])
-            p_in_dbm = watts_to_dbm(sum(t.power_w for t in in_t)) if in_t else -100.0
-            p_out_dbm = p_in_dbm + g_db
-            if m.get("compressed"):
-                warnings_list.append("COMP")
-            vswr_val = safe_vswr(10.0 ** (float(blk.params.get("s11Db", -14.0)) / 20.0))
-            if vswr_val > 2.0:
-                warnings_list.append("VSWR")
-            stage_badges[nid] = {"metric": f"{g_db:+.1f} dB", "warnings": warnings_list}
-            f_stage = 10.0 ** (nf_db / 10.0)
-            cum_nf_lin += (f_stage - 1.0) / max(prev_gain_lin, 1e-12)
-            cum_gain_db += g_db
-            prev_gain_lin *= 10.0 ** (g_db / 10.0)
-            cascade_rows.append(
-                {
-                    "nodeId": nid,
-                    "model": "amp",
-                    "gainDb": g_db,
-                    "nfDb": nf_db,
-                    "pInDbm": p_in_dbm,
-                    "pOutDbm": p_out_dbm,
-                    "oip3Dbm": float(blk.params.get("oip3Dbm", 30.0)),
-                    "compressionDb": float(m.get("compressionDb", 0.0)),
-                    "cumGainDb": cum_gain_db,
-                    "cumNfDb": lin_pow_to_db(cum_nf_lin),
-                    "vswr": vswr_val,
-                    "warnings": warnings_list,
-                }
-            )
-        elif blk.rf_model == "mixer":
-            cl = float(m.get("conversionLossDb", blk.params.get("conversionLossDb", 6.5)))
-            nf_db = float(blk.params.get("nfDb", cl + 0.5))
-            if m.get("loLow"):
-                warnings_list.append("LO_LOW")
-            if m.get("compressed"):
-                warnings_list.append("COMP")
-            if_t = nonlinear_injections.get((nid, "if"), [])
-            p_out_dbm = watts_to_dbm(max(t.power_w for t in if_t)) if if_t else -100.0
-            stage_badges[nid] = {"metric": f"-{cl:.1f} dB", "warnings": warnings_list}
-            f_stage = 10.0 ** (nf_db / 10.0)
-            cum_nf_lin += (f_stage - 1.0) / max(prev_gain_lin, 1e-12)
-            cum_gain_db -= cl
-            prev_gain_lin *= 10.0 ** (-cl / 10.0)
-            cascade_rows.append(
-                {
-                    "nodeId": nid,
-                    "model": "mixer",
-                    "gainDb": -cl,
-                    "nfDb": nf_db,
-                    "pOutDbm": p_out_dbm,
-                    "cumGainDb": cum_gain_db,
-                    "cumNfDb": lin_pow_to_db(cum_nf_lin),
-                    "vswr": safe_vswr(10.0 ** (-float(blk.params.get("rfReturnLossDb", 12.0)) / 20.0)),
-                    "warnings": warnings_list,
-                }
-            )
-        elif blk.rf_model == "attenuator":
-            att = float(blk.params.get("attenuationDb", 3.0))
-            in_t = port_incident.get((nid, "in"), [])
-            p_out_dbm = (watts_to_dbm(sum(t.power_w for t in in_t)) - att) if in_t else -100.0
-            stage_badges[nid] = {"metric": f"-{att:.1f} dB", "warnings": []}
-            f_stage = 10.0 ** (att / 10.0)
-            cum_nf_lin += (f_stage - 1.0) / max(prev_gain_lin, 1e-12)
-            cum_gain_db -= att
-            prev_gain_lin *= 10.0 ** (-att / 10.0)
-            cascade_rows.append({"nodeId": nid, "model": "attenuator", "gainDb": -att, "nfDb": att, "pOutDbm": p_out_dbm, "cumGainDb": cum_gain_db, "cumNfDb": lin_pow_to_db(cum_nf_lin), "vswr": 1.1, "warnings": []})
-        elif blk.rf_model == "filter":
-            il = float(blk.params.get("insertionLossDb", 0.6))
-            in_t = port_incident.get((nid, "in"), [])
-            out_t = port_outgoing.get((nid, "out"), [])
-            p_out_dbm = watts_to_dbm(max(t.power_w for t in out_t)) if out_t else ((watts_to_dbm(max(t.power_w for t in in_t)) - il) if in_t else -100.0)
-            stage_badges[nid] = {"metric": f"-{il:.1f} dB", "warnings": []}
-            f_stage = 10.0 ** (il / 10.0)
-            cum_nf_lin += (f_stage - 1.0) / max(prev_gain_lin, 1e-12)
-            cum_gain_db -= il
-            prev_gain_lin *= 10.0 ** (-il / 10.0)
-            cascade_rows.append({"nodeId": nid, "model": "filter", "gainDb": -il, "nfDb": il, "pOutDbm": p_out_dbm, "cumGainDb": cum_gain_db, "cumNfDb": lin_pow_to_db(cum_nf_lin), "vswr": 1.4, "warnings": []})
-        elif blk.rf_model == "s_param":
-            in_t = port_incident.get((nid, "in"), [])
-            out_t = port_outgoing.get((nid, "out"), [])
-            p_in_dbm = watts_to_dbm(max(t.power_w for t in in_t)) if in_t else -100.0
-            p_out_dbm = watts_to_dbm(max(t.power_w for t in out_t)) if out_t else -100.0
-            g_db = float(blk.params["gainDb"]) if "gainDb" in blk.params else (p_out_dbm - p_in_dbm)
-            nf_db = float(blk.params.get("nfDb", max(0.0, -g_db)))
-            stage_badges[nid] = {"metric": f"{g_db:+.1f} dB", "warnings": []}
-            f_stage = 10.0 ** (nf_db / 10.0)
-            cum_nf_lin += (f_stage - 1.0) / max(prev_gain_lin, 1e-12)
-            cum_gain_db += g_db
-            prev_gain_lin *= 10.0 ** (g_db / 10.0)
-            cascade_rows.append(
-                {
-                    "nodeId": nid,
-                    "model": "s_param",
-                    "gainDb": g_db,
-                    "nfDb": nf_db,
-                    "pInDbm": p_in_dbm,
-                    "pOutDbm": p_out_dbm,
-                    "cumGainDb": cum_gain_db,
-                    "cumNfDb": lin_pow_to_db(cum_nf_lin),
-                    "vswr": 1.1,
-                    "warnings": [],
-                }
-            )
-        elif blk.rf_model == "adc":
-            if m.get("clipped"):
-                warnings_list.append("CLIP")
-            snr = float(m.get("effectiveSnrDb", 0.0))
-            stage_badges[nid] = {"metric": f"SNR {snr:.1f}dB", "warnings": warnings_list}
-            cascade_rows.append({"nodeId": nid, "model": "adc", "gainDb": 0.0, "nfDb": 0.0, "pOutDbm": float(m.get("pInTotalDbm", -100.0)), "cumGainDb": cum_gain_db, "cumNfDb": lin_pow_to_db(cum_nf_lin), "vswr": 1.4, "warnings": warnings_list})
-        elif blk.rf_model == "coupler":
-            cpl = float(blk.params.get("couplingDb", 10.0))
-            stage_badges[nid] = {"metric": f"CPL -{cpl:.0f}dB", "warnings": []}
-        elif blk.rf_model == "antenna":
-            g = float(blk.params.get("gainDbi", 0.0))
-            stage_badges[nid] = {"metric": f"{g:+.1f} dBi", "warnings": []}
+    cascade_rows, summary_row = build_cascade(netlist, port_incident, port_outgoing, link_tones, stage_metrics, get_net)
 
     return {
         "probes": probes,
         "cascade": cascade_rows,
-        "stageBadges": stage_badges,
+        "cascadeSummary": summary_row,
+        "stageBadges": build_stage_badges(netlist, stage_metrics),
         "stageMetrics": stage_metrics,
         "wirelessLinks": link_summaries,
         "warnings": netlist.warnings,
     }
 
 
-def _topological_stage_order(netlist: RfNetlist) -> list[str]:
-    adj: dict[str, list[str]] = {nid: [] for nid in netlist.blocks}
-    indeg: dict[str, int] = {nid: 0 for nid in netlist.blocks}
-    for e in netlist.edges:
-        if e.src_node in adj and e.tgt_node in adj:
-            adj[e.src_node].append(e.tgt_node)
-            indeg[e.tgt_node] += 1
-    q = sorted([nid for nid, d in indeg.items() if d == 0])
-    out: list[str] = []
-    seen: set[str] = set()
-    while q:
-        cur = q.pop(0)
-        if cur in seen:
-            continue
-        seen.add(cur)
-        out.append(cur)
-        for nxt in adj.get(cur, []):
-            indeg[nxt] -= 1
-            if indeg[nxt] <= 0 and nxt not in seen:
-                q.append(nxt)
-    for nid in sorted(netlist.blocks.keys()):
-        if nid not in seen:
-            out.append(nid)
-    return out
+def _run_chirp_time_sweep(
+    netlist: RfNetlist,
+    sw: dict[str, Any],
+    points: int,
+    target_id: str,
+    probe_key: str | None,
+    diagram_dir: str | None,
+    parts_dir: Path | None,
+) -> dict[str, Any]:
+    """Step the common snapshot time, so every chirping source moves together. start/stop are seconds."""
+    if target_id not in netlist.chirps:
+        target_id = next(iter(netlist.chirps))
+    spec = netlist.chirps[target_id]
+    start = float(sw.get("start") or 0.0)
+    stop = float(sw.get("stop") or 0.0)
+    if stop > 1e3:  # saved when this sweep was still in Hz
+        netlist.warnings.append(
+            {"severity": "warning", "code": "SWEEP_UNITS", "message": "LO/Chirp sweep start and stop are now times in seconds; the saved values look like Hz, so one full ramp was swept instead."}
+        )
+        stop = 0.0
+    if stop <= start:
+        start, stop = spec.start_delay_s, spec.start_delay_s + spec.ramp_s
+
+    xs = np.linspace(start, stop, points)
+    p_out: list[float] = []
+    gain: list[float] = []
+    nf: list[float] = []
+    for x in xs:
+        nl = copy.deepcopy(netlist)
+        apply_snapshot(nl, float(x))
+        res = _solve_operating_point(nl, diagram_dir, parts_dir, detail=False)
+        pr = res["probes"].get(probe_key or "")
+        p_max = max((t["powerDbm"] for t in pr["tones"]), default=-140.0) if pr else -140.0
+        p_out.append(p_max)
+        gain.append(p_max - float(nl.blocks[target_id].params.get("powerDbm", 0.0)))
+        nf.append(float(res["cascadeSummary"]["cumNfDb"]) if res["cascadeSummary"] else 0.0)
+    return {
+        "mode": "lo_chirp",
+        "targetNodeId": target_id,
+        "probeKey": probe_key,
+        "xLabel": "Chirp Time (s)",
+        "x": [float(v) for v in xs],
+        "series": {"pOutDbm": p_out, "gainDb": gain, "cumNfDb": nf},
+    }
 
 
 def _run_sweep(
@@ -1079,6 +1145,9 @@ def _run_sweep(
     if not probe_key and base_result["probes"]:
         probe_key = list(base_result["probes"].keys())[-1]
 
+    if mode == "lo_chirp" and netlist.chirps:
+        return _run_chirp_time_sweep(netlist, sw, points, target_id, probe_key, diagram_dir, parts_dir)
+
     start = float(sw.get("start", -30.0 if mode in ("pin_pout", "two_tone_imd") else 1.0e9))
     stop = float(sw.get("stop", 10.0 if mode in ("pin_pout", "two_tone_imd") else 2.0e9))
     xs = np.linspace(start, stop, points)
@@ -1092,12 +1161,12 @@ def _run_sweep(
             nl = copy.deepcopy(netlist)
             nl.blocks[target_id].params["freqHz"] = float(x)
             p_in = float(nl.blocks[target_id].params.get("powerDbm", 0.0))
-            res = _solve_operating_point(nl, diagram_dir, parts_dir)
+            res = _solve_operating_point(nl, diagram_dir, parts_dir, detail=False)
             pr = res["probes"].get(probe_key or "")
             p_max = max((t["powerDbm"] for t in pr["tones"]), default=-140.0) if pr else -140.0
             p_out_list.append(p_max)
             gain_list.append(p_max - p_in)
-            nf_list.append(float(res["cascade"][-1]["cumNfDb"]) if res["cascade"] else 0.0)
+            nf_list.append(float(res["cascadeSummary"]["cumNfDb"]) if res["cascadeSummary"] else 0.0)
         series = {"pOutDbm": p_out_list, "gainDb": gain_list, "cumNfDb": nf_list}
 
     elif mode == "pin_pout":
@@ -1107,7 +1176,7 @@ def _run_sweep(
         for x in xs:
             nl = copy.deepcopy(netlist)
             nl.blocks[target_id].params["powerDbm"] = float(x)
-            res = _solve_operating_point(nl, diagram_dir, parts_dir)
+            res = _solve_operating_point(nl, diagram_dir, parts_dir, detail=False)
             pr = res["probes"].get(probe_key or "")
             p_max = max((t["powerDbm"] for t in pr["tones"]), default=-140.0) if pr else -140.0
             p_out_list.append(p_max)
@@ -1125,7 +1194,7 @@ def _run_sweep(
             f0 = float(nl.blocks[target_id].params.get("freqHz", 1.0e9))
             nl.blocks[target_id].params["powerDbm"] = float(x)
             nl.blocks[target_id].params["extraTones"] = [{"freqHz": f0 + spacing, "powerDbm": float(x), "category": "fundamental", "provenance": "tone2"}]
-            res = _solve_operating_point(nl, diagram_dir, parts_dir)
+            res = _solve_operating_point(nl, diagram_dir, parts_dir, detail=False)
             pr = res["probes"].get(probe_key or "")
             if pr:
                 funds = [t["powerDbm"] for t in pr["tones"] if t["category"] == "fundamental"]
@@ -1206,6 +1275,23 @@ def run_rf_simulation(
         "stageBadges": base["stageBadges"],
         "stageMetrics": base["stageMetrics"],
         "wirelessLinks": base["wirelessLinks"],
+        "chirp": {
+            "snapshotS": netlist.snapshot_s,
+            "sources": [
+                {
+                    "nodeId": nid,
+                    "startHz": spec.start_hz,
+                    "stopHz": spec.stop_hz,
+                    "rampS": spec.ramp_s,
+                    "freqHz": float(netlist.blocks[nid].params["freqHz"]),
+                    "slopeHzPerS": netlist.source_slopes.get(nid, 0.0),
+                    "syncTo": spec.sync_to,
+                }
+                for nid, spec in netlist.chirps.items()
+            ],
+        }
+        if netlist.chirps
+        else None,
         "sParams": sparam_sweep,
         "sweep": sweep_res,
         "warnings": base["warnings"],
@@ -1213,8 +1299,10 @@ def run_rf_simulation(
             "nodeCount": len(netlist.blocks),
             "edgeCount": len(netlist.edges),
             "probeCount": len(probes),
-            "cascadedGainDb": base["cascade"][-1]["cumGainDb"] if base["cascade"] else 0.0,
-            "cascadedNfDb": base["cascade"][-1]["cumNfDb"] if base["cascade"] else 0.0,
+            "cascadedGainDb": base["cascadeSummary"]["cumGainDb"] if base["cascadeSummary"] else 0.0,
+            "cascadedNfDb": base["cascadeSummary"]["cumNfDb"] if base["cascadeSummary"] else 0.0,
+            "cascadeFrom": base["cascadeSummary"]["origin"] if base["cascadeSummary"] else None,
+            "cascadeTo": base["cascadeSummary"]["nodeId"] if base["cascadeSummary"] else None,
             "wirelessLinkCount": len(base["wirelessLinks"]),
         },
     }

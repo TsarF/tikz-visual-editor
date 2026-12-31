@@ -2,11 +2,19 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  chirpSlopeHzPerS,
   createEmptyDiagram,
   emitTikzPicture,
+  filterRolloffLabel,
+  getEffectiveFilter,
   getEndpointKey,
   getNodeConnectedEndpoints,
+  mergeChirpLayers,
+  nextWirelessLinkId,
+  octaveAttenuationDb,
   parseTikzPicture,
+  rampForSlope,
+  threeDbFreqHz,
   validateDiagramSim,
 } from '../index.js';
 
@@ -239,5 +247,79 @@ describe('simModel round-trip & strict port-role validation', () => {
     expect(unassignedNodes.has('cpl1')).toBe(true);
     expect(unassignedNodes.has('amp3')).toBe(true);
     expect(unassignedNodes.has('att1')).toBe(true);
+  });
+});
+
+describe('source-owned chirps', () => {
+  const part = { freqHz: 1.3e9, chirp: { startHz: 1.15e9, stopHz: 1.425e9, rampS: 1e-3 } };
+
+  it('merges node overrides over the part and derives slope', () => {
+    const c = mergeChirpLayers(part, { chirp: { rampS: 1e-2 } })!;
+    expect(c).toEqual({ startHz: 1.15e9, stopHz: 1.425e9, rampS: 1e-2 });
+    expect(chirpSlopeHzPerS(c)).toBeCloseTo(2.75e10, 0);
+    expect(rampForSlope(c, 2.75e11)).toBeCloseTo(1e-3, 12);
+    expect(mergeChirpLayers(part, { chirp: null })).toBeNull();
+    expect(mergeChirpLayers({ freqHz: 1e9 }, undefined)).toBeNull();
+    expect(
+      mergeChirpLayers({ freqHz: 1.25e9, chirpBandwidthHz: 5e8, chirpDurationS: 1e-4 })
+    ).toEqual({ startHz: 1e9, stopHz: 1.5e9, rampS: 1e-4 });
+  });
+
+  it('flags bad chirps, zero RCS, duplicate link ids and leftover link slopes', () => {
+    const diag = createEmptyDiagram('chirp');
+    const at = { position: { x: 0, y: 0 }, label: '' };
+    diag.nodes.push(
+      {
+        id: 'src',
+        kind: 'pll_vco',
+        ...at,
+        sim: { domain: 'rf', params: { chirp: { rampS: 0, syncTo: 'nope' } } },
+      },
+      { id: 'a1', kind: 'antenna', ...at },
+      { id: 'a2', kind: 'antenna', ...at }
+    );
+    const link = { id: 'link2', txNodeId: 'a1', rxNodeId: 'a2', mode: 'radar_target' as const, rangeM: 5 };
+    const stale = { ...link, rcsM2: 0, chirpSlopeHzPerS: 1e12 };
+    diag.diagramSim = { activeDomain: 'rf', rf: { wirelessLinks: [link, stale] } };
+    const { diagnostics } = validateDiagramSim(diag);
+    expect(diagnostics.filter((d) => d.code === 'INVALID_CHIRP')).toHaveLength(2);
+    expect(diagnostics.some((d) => d.message.includes('rcsM2 > 0'))).toBe(true);
+    expect(diagnostics.some((d) => d.code === 'DUPLICATE_LINK_ID')).toBe(true);
+    expect(diagnostics.some((d) => d.code === 'LINK_SLOPE_IGNORED')).toBe(true);
+    expect(nextWirelessLinkId([link])).toBe('link3');
+    expect(nextWirelessLinkId([link, { ...link, id: 'link3' }])).toBe('link4');
+  });
+});
+
+describe('filter settings', () => {
+  it('layers defaults, part and node, and describes the rolloff', () => {
+    expect(getEffectiveFilter('bpf')).toMatchObject({ filterType: 'bandpass', fLowHz: 5.5e9 });
+    const part = { filterType: 'lpf', topology: 'cheby1', order: 5, cutoffHz: 1.8e9, rippleDb: 0.5 };
+    const f = getEffectiveFilter('lpf', part, { cutoffHz: 2e9, order: undefined });
+    expect(f).toMatchObject({ filterType: 'lowpass', topology: 'chebyshev1', order: 5, cutoffHz: 2e9 });
+    expect(filterRolloffLabel('butterworth', 3)).toBe('60 dB/decade (order 3)');
+    expect(filterRolloffLabel('elliptic', 3)).toBe('Order 3');
+    // Reference values from sim-python's eval_filter_s_matrix
+    expect(threeDbFreqHz(f)! / 2e9).toBeCloseTo(1.059259, 4);
+    expect(octaveAttenuationDb(f)).toBeCloseTo(42.0387, 2);
+    expect(octaveAttenuationDb({ ...f, topology: 'butterworth' })).toBeCloseTo(30.1072, 2);
+  });
+});
+
+describe('antenna isolation', () => {
+  it('requires a non-negative value between two different antennas', () => {
+    const diag = createEmptyDiagram('iso');
+    const at = { position: { x: 0, y: 0 }, label: '', kind: 'antenna' as const };
+    diag.nodes.push({ id: 'a1', ...at }, { id: 'a2', ...at });
+    const iso = { id: 'iso1', txNodeId: 'a1', rxNodeId: 'a2', mode: 'isolation' as const };
+    const messages = (link: object) => {
+      diag.diagramSim = { activeDomain: 'rf', rf: { wirelessLinks: [{ ...iso, ...link }] } };
+      return validateDiagramSim(diag).diagnostics.filter((d) => d.code === 'INVALID_WIRELESS_LINK');
+    };
+    expect(messages({ isolationDb: 45 })).toHaveLength(0);
+    expect(messages({})).toHaveLength(1);
+    expect(messages({ isolationDb: -45 })).toHaveLength(1);
+    expect(messages({ isolationDb: 45, rxNodeId: 'a1' })).toHaveLength(1);
+    expect(nextWirelessLinkId([], 'iso')).toBe('iso1');
   });
 });

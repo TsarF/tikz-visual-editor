@@ -16,6 +16,7 @@ from .mixer import eval_mixer_s_matrix
 from .models import (
     BOLTZMANN_K,
     DEFAULT_Z0,
+    NOISE_REF_TEMP_K,
     RfBlock,
     RfEdge,
     RfNetlist,
@@ -33,6 +34,17 @@ def _clip_psd(mat: np.ndarray) -> np.ndarray:
     eigvals, eigvecs = np.linalg.eigh(herm)
     eigvals = np.maximum(eigvals, 0.0)
     return (eigvecs * eigvals) @ eigvecs.conj().T
+
+
+def _passive(s_mat: list[list[complex]] | np.ndarray) -> np.ndarray:
+    """
+    Closest matrix that cannot output more power than it receives, for any drive. Datasheet
+    magnitudes fix no phases, so a set of them can add up to gain; singular values above 1 are
+    limited to 1. Reciprocal (symmetric) matrices stay reciprocal.
+    """
+    s = np.array(s_mat, dtype=np.complex128)
+    u, sv, vh = np.linalg.svd(s)
+    return s if sv[0] <= 1.0 else (u * np.minimum(sv, 1.0)) @ vh
 
 
 def _termination_gamma(term: dict[str, Any] | None, z0: float) -> complex:
@@ -158,8 +170,8 @@ def eval_block_s_matrix(
         att_db = max(0.0, float(p.get("attenuationDb", 3.0)))
         s21 = db_to_lin_mag(-att_db)
         rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 24.0)))
-        # Ensure passive consistency
-        rl = min(rl, math.sqrt(max(0.0, 1.0 - abs(s21) ** 2)))
+        # Reflections in quadrature with the through path, as in any lossless-limit two-port
+        rl = 1j * min(rl, math.sqrt(max(0.0, 1.0 - abs(s21) ** 2)))
         if n == 1:
             return np.array([[rl]], dtype=np.complex128), warnings
         return np.array([[rl, s21], [s21, rl]], dtype=np.complex128), warnings
@@ -168,8 +180,8 @@ def eval_block_s_matrix(
         il_db = max(0.0, float(p.get("insertionLossDb", 0.5)))
         phi = math.radians(float(p.get("phaseDeg", 0.0)))
         s21 = db_to_lin_mag(-il_db) * cmath.exp(1j * phi)
-        rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 18.0)))
-        return np.array([[rl, s21], [s21, rl]], dtype=np.complex128), warnings
+        rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 18.0))) * 1j * cmath.exp(1j * phi)
+        return _passive([[rl, s21], [s21, rl]]), warnings
 
     if rm == "freq_mult":
         rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 14.0)))
@@ -182,18 +194,19 @@ def eval_block_s_matrix(
         il_db = max(0.0, float(p.get("insertionLossDb", 0.6)))
         dir_db = max(0.0, float(p.get("directivityDb", 22.0)))
         rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 18.0)))
-        cpl = db_to_lin_mag(-cpl_db)
-        thru = math.sqrt(max(0.0, 1.0 - cpl * cpl)) * db_to_lin_mag(-il_db)
-        iso = db_to_lin_mag(-(cpl_db + dir_db))
+        # Coupled arm in quadrature with the through arm: required for a passive matched coupler.
+        cpl = 1j * db_to_lin_mag(-cpl_db)
+        thru = math.sqrt(max(0.0, 1.0 - abs(cpl) ** 2)) * db_to_lin_mag(-il_db)
+        iso = -db_to_lin_mag(-(cpl_db + dir_db))
+        rl = 1j * rl
         std = ["in", "thru", "cpl", "iso"]
-        s4 = np.array(
+        s4 = _passive(
             [
                 [rl, thru, cpl, iso],
                 [thru, rl, iso, cpl],
                 [cpl, iso, rl, thru],
                 [iso, cpl, thru, rl],
-            ],
-            dtype=np.complex128,
+            ]
         )
         s_out = np.zeros((n, n), dtype=np.complex128)
         for i, ri in enumerate(block.ports):
@@ -206,10 +219,14 @@ def eval_block_s_matrix(
         il_db = max(0.0, float(p.get("insertionLossDb", 3.5)))
         iso_db = max(0.0, float(p.get("isolationDb", 20.0)))
         rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 18.0)))
-        t = db_to_lin_mag(-il_db)
-        iso = db_to_lin_mag(-iso_db)
+        # Quarter-wave arms (Wilkinson). Phases are chosen so that output match + isolation equals
+        # the input match, which keeps the datasheet magnitudes together passive.
+        t = -1j * db_to_lin_mag(-il_db)
+        iso_mag = db_to_lin_mag(-iso_db)
+        iso = cmath.rect(iso_mag, math.acos(min(1.0, iso_mag / max(2.0 * rl, 1e-12))))
+        rl_out = cmath.rect(rl, cmath.phase(rl - iso))
         std = ["in", "out1", "out2"]
-        s3 = np.array([[rl, t, t], [t, rl, iso], [t, iso, rl]], dtype=np.complex128)
+        s3 = _passive([[rl, t, t], [t, rl_out, iso], [t, iso, rl_out]])
         s_out = np.zeros((n, n), dtype=np.complex128)
         for i, ri in enumerate(block.ports):
             for j, rj in enumerate(block.ports):
@@ -222,9 +239,9 @@ def eval_block_s_matrix(
         iso_db = max(0.0, float(p.get("isolationDb", 22.0)))
         rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 20.0)))
         t = db_to_lin_mag(-il_db)
-        iso = db_to_lin_mag(-iso_db)
+        iso = -db_to_lin_mag(-iso_db)  # leakage and match are tied in antiphase in a lossless circulator
         std = ["p1", "p2", "p3"]
-        s3 = np.array([[rl, iso, t], [t, rl, iso], [iso, t, rl]], dtype=np.complex128)
+        s3 = _passive([[rl, iso, t], [t, rl, iso], [iso, t, rl]])
         s_out = np.zeros((n, n), dtype=np.complex128)
         for i, ri in enumerate(block.ports):
             for j, rj in enumerate(block.ports):
@@ -237,15 +254,14 @@ def eval_block_s_matrix(
         il_db = max(0.0, float(p.get("insertionLossDb", 0.8)))
         iso_db = max(0.0, float(p.get("isolationDb", 35.0)))
         rl = return_loss_db_to_gamma(float(p.get("returnLossDb", 18.0)))
-        t_on = db_to_lin_mag(-il_db)
-        t_off = db_to_lin_mag(-iso_db)
-        s3 = np.array(
+        t_on = -1j * db_to_lin_mag(-il_db)
+        t_off = -1j * db_to_lin_mag(-iso_db)
+        s3 = _passive(
             [
                 [rl, t_on if active == "t1" else t_off, t_on if active == "t2" else t_off],
                 [t_on if active == "t1" else t_off, rl, t_off],
                 [t_on if active == "t2" else t_off, t_off, rl],
-            ],
-            dtype=np.complex128,
+            ]
         )
         std = ["com", "t1", "t2"]
         s_out = np.zeros((n, n), dtype=np.complex128)
@@ -288,12 +304,17 @@ def eval_block_noise_wave_cov(
       Exact Wedge-Rutledge / Pospieszalski noise-wave matrix reproducing F(Gamma_s)!
     - Active blocks with scalar nfDb:
       Output-referred excess noise wave calibrated so matched F(0) = 10^(nfDb/10).
+    - Mixers: passive part only; converted, excess and reciprocal noise is added in noise.py.
+
+    Thermal terms use the ambient temperature. Noise figures are defined against T0 = 290 K, so
+    excess noise does not scale with ambient temperature.
     """
     n = s_mat.shape[0]
     if n == 0:
         return np.zeros((0, 0), dtype=np.complex128)
 
     kT = BOLTZMANN_K * temperature_k
+    kT0 = BOLTZMANN_K * NOISE_REF_TEMP_K
     p = block.params
     rm = block.rf_model
 
@@ -305,7 +326,7 @@ def eval_block_noise_wave_cov(
         s11 = s_mat[0, 0]
         cs = np.zeros((n, n), dtype=np.complex128)
         cs[0, 0] = kT * max(0.0, 1.0 - abs(s11) ** 2)
-        cs[1, 1] = kT * (abs(s21) ** 2) * max(0.0, f_lin - 1.0)
+        cs[1, 1] = kT0 * (abs(s21) ** 2) * max(0.0, f_lin - 1.0)
         return _clip_psd(cs)
 
     # Passive Bosma theorem
@@ -327,49 +348,21 @@ def eval_block_noise_wave_cov(
             if abs(s21) < 1e-12:
                 return _clip_psd(kT * (np.eye(n, dtype=np.complex128) - s_mat @ s_mat.conj().T))
 
-            # Transform noise parameters from port-1 wave space using exact Wedge-Rutledge formula:
-            # Noise waves at port 1: c1 = b1_n, c2 = b2_n
-            # Equivalent input noise wave: n_in = c2 / S21, with effective correlation to c1.
-            # Using exact chain-matrix noise correlation mapped to scattering waves:
-            #   C_A = kT * [[4*rn,      (F_min - 1)/2 + 2*rn*Y_opt*],
-            #               [conj(...), (4*rn*|Y_opt|^2 - (F_min - 1)^2 ...)]]
-            # Even cleaner & algebraically exact in wave coordinates:
-            # Let T = 4*rn / |1 + Gamma_opt|^2, N = F_min - 1.
-            denom_opt = abs(1.0 + g_opt) ** 2
-            t_param = 4.0 * rn / max(denom_opt, 1e-12)
-            # In input-port wave basis [a_s, b_1_ref] with wave transformation:
-            #   F(Gs) = 1 + (C_b2/(kT*|S21|^2*(1-|Gs|^2))) when c2_eff = c_b2 - ...
-            # Exact wave representation (Pospieszalski / Wedge-Rutledge 1992):
-            #   b2_n / S21 = w_a + w_b * Gs   where input noise factor:
-            #   F(Gs) - 1 = (|w_a|^2 + |w_b|^2*|Gs|^2 + 2*Re(w_a*w_b^* * Gs^*)) / (1 - |Gs|^2)
-            # Wait: at any Gs, F(Gs) - 1 = (F_min - 1) + t_param * |Gs - g_opt|^2 / (1 - |Gs|^2).
-            # Expanding numerator:
-            #   (F_min - 1)*(1 - |Gs|^2) + t_param*(|Gs|^2 - 2*Re(Gs*g_opt^*) + |g_opt|^2)
-            #   = [(F_min - 1) + t_param*|g_opt|^2] + [t_param - (F_min - 1)]*|Gs|^2 - 2*t_param*Re(Gs*g_opt^*)
-            alpha = (f_min - 1.0) + t_param * (abs(g_opt) ** 2)
-            beta = t_param - (f_min - 1.0)
-            gamma_corr = -t_param * g_opt  # coefficient on Re(Gs^* * ...)
-
-            # Map wave source reflection Gs (which multiplies b1 -> a1 = Gs*b1):
-            #   Total output noise variance / (kT*|S21|^2) = (C22 + |Gs|^2*|S21|^2*C11 + 2*Re(Gs*S21*C12*)) / (kT*|S21|^2)
-            #   Wait: M = (I - S*Gamma)^{-1}. For port 1 loaded with Gs (Gamma_11 = Gs) and port 2 matched:
-            #     b2 = S21/(1 - S11*Gs) * (a_s + Gs*c1) + c2
-            #     Output wave = S21*Gs*c1 + c2   (ignoring common denominator 1 - S11*Gs which cancels with signal!)
-            #   Wait: signal transfer from matched-power source wave c_s is S21/(1 - S11*Gs),
-            #   and available input noise variance from Gs is kT*(1 - |Gs|^2) / |1 - S11*Gs|^2.
-            #   So F(Gs) - 1 = E[|S21*Gs*c1 + c2|^2] / (kT * |S21|^2 * (1 - |Gs|^2))
-            #                = (C22 + |Gs|^2*|S21|^2*C11 + 2*Re(Gs*S21*C12^*)) / (kT * |S21|^2 * (1 - |Gs|^2))
-            #   Wait: double-check sign of C12: E[(S21*Gs*c1 + c2)(S21*Gs*c1 + c2)^*] =
-            #     |S21|^2*|Gs|^2*C11 + C22 + 2*Re(Gs * S21 * C12)   where C12 = E[c1 * c2^*].
-            #   Matching coefficients of 1, |Gs|^2, and 2*Re(Gs * ...):
-            c22 = kT * (abs(s21) ** 2) * alpha
-            c11 = kT * beta
-            c12 = kT * s21.conjugate() * gamma_corr.conjugate()
+            # Input-referred noise waves n1 (leaving port 1) and n2 (= c2 / S21). With a source
+            # reflection Gs, F is independent of S11 only for these referred waves:
+            #   F(Gs) - 1 = E|n2 + Gs*n1|^2 / (kT0 * (1 - |Gs|^2))
+            # and must equal the IEEE form (F_min - 1) + t * |Gs - g_opt|^2 / (1 - |Gs|^2),
+            # t = 4*rn / |1 + g_opt|^2. Matching powers of Gs gives their covariance.
+            t_param = 4.0 * rn / max(abs(1.0 + g_opt) ** 2, 1e-12)
+            excess = f_min - 1.0
+            corr = -t_param * g_opt.conjugate()  # E[n1 n2*]
+            c_n = kT0 * np.array(
+                [[t_param - excess, corr], [corr.conjugate(), excess + t_param * abs(g_opt) ** 2]], dtype=np.complex128
+            )
+            # Block waves: c1 = n1 + S11*n2, c2 = S21*n2
+            to_block = np.array([[1.0, s11], [0.0, s21]], dtype=np.complex128)
             cs = np.zeros((n, n), dtype=np.complex128)
-            cs[0, 0] = c11
-            cs[1, 1] = c22
-            cs[0, 1] = c12
-            cs[1, 0] = c12.conjugate()
+            cs[:2, :2] = to_block @ _clip_psd(c_n) @ to_block.conj().T
             return _clip_psd(cs)
 
         # Scalar datasheet NF (exact at matched source Gamma_s = 0)
@@ -379,17 +372,7 @@ def eval_block_noise_wave_cov(
         s11 = s_mat[0, 0]
         cs = np.zeros((n, n), dtype=np.complex128)
         cs[0, 0] = kT * max(0.0, 1.0 - abs(s11) ** 2)
-        cs[1, 1] = kT * (abs(s21) ** 2) * max(0.0, f_lin - 1.0)
-        return _clip_psd(cs)
-
-    if rm == "mixer":
-        nf_db = max(0.0, float(p.get("nfDb", float(p.get("conversionLossDb", 6.5)) + 0.5)))
-        f_lin = db_to_lin_pow(nf_db)
-        cl_lin = db_to_lin_pow(-float(p.get("conversionLossDb", 6.5)))
-        cs = kT * (np.eye(n, dtype=np.complex128) - s_mat @ s_mat.conj().T)
-        if "if" in block.ports:
-            i_if = block.ports.index("if")
-            cs[i_if, i_if] = max(cs[i_if, i_if].real, kT * cl_lin * max(0.0, f_lin - 1.0))
+        cs[1, 1] = kT0 * (abs(s21) ** 2) * max(0.0, f_lin - 1.0)
         return _clip_psd(cs)
 
     # Default passive thermal noise
@@ -406,6 +389,7 @@ class GlobalNetworkMatrix:
     c_s: np.ndarray  # Block noise-wave covariance (W/Hz)
     c_term: np.ndarray  # Termination/wire noise-wave covariance (W/Hz)
     warnings: list[str]
+    freq_hz: float = 0.0
 
 
 def build_global_network(
@@ -570,6 +554,7 @@ def build_global_network(
         c_s=c_s,
         c_term=c_term,
         warnings=warnings,
+        freq_hz=freq_hz,
     )
 
 
@@ -586,18 +571,19 @@ def solve_waves(net: GlobalNetworkMatrix, injections: dict[tuple[str, str], comp
     return a, b
 
 
-def solve_noise_cov(net: GlobalNetworkMatrix) -> tuple[np.ndarray, np.ndarray]:
+def solve_noise_cov(net: GlobalNetworkMatrix, c_s: np.ndarray | None = None) -> tuple[np.ndarray, np.ndarray]:
     """
     Propagate Bosma noise-wave correlation matrices:
       C_b = M * C_s * M^H + (M * S_blk) * C_term * (M * S_blk)^H
       C_a = Gamma * C_b * Gamma^H + C_term + ... (incident noise at every port)
     """
+    c_s = net.c_s if c_s is None else c_s
     ms = net.m_inv @ net.s_blk
-    c_b = net.m_inv @ net.c_s @ net.m_inv.conj().T + ms @ net.c_term @ ms.conj().T
+    c_b = net.m_inv @ c_s @ net.m_inv.conj().T + ms @ net.c_term @ ms.conj().T
     # Incident noise waves a_n = Gamma * b_n + t_n where t_n is termination noise (cross-term negligible for matched; exact included via T = I + Gamma*M*S)
     t_mat = np.eye(net.gamma.shape[0], dtype=np.complex128) + net.gamma @ ms
     gm = net.gamma @ net.m_inv
-    c_a = gm @ net.c_s @ gm.conj().T + t_mat @ net.c_term @ t_mat.conj().T
+    c_a = gm @ c_s @ gm.conj().T + t_mat @ net.c_term @ t_mat.conj().T
     return c_a, c_b
 
 
@@ -609,7 +595,7 @@ def compute_single_path_sparam_sweep(
     diagram_dir: str | None = None,
     parts_dir: Path | None = None,
 ) -> dict[str, Any]:
-    """Compute exact 2-port-equivalent S11, S21, S12, S22 and VSWR between two network ports."""
+    """S11, S21, S12, S22 and VSWR of the network between two block ports, referenced to z0."""
     s11_db: list[float] = []
     s21_db: list[float] = []
     s12_db: list[float] = []
@@ -632,20 +618,14 @@ def compute_single_path_sparam_sweep(
             s21_deg.append(0.0)
             continue
 
-        # Direct forward/reverse response
-        a1, b1 = solve_waves(net, {src_port: 1.0 + 0j})
-        a2, b2 = solve_waves(net, {dst_port: 1.0 + 0j})
-        s11 = a1[ia]
-        s21 = a1[ib]
-        s12 = a2[ia]
-        s22 = a2[ib]
-        # Fall back to outgoing wave b if target port is matched termination on a block
-        if abs(s21) < 1e-12:
-            s21 = b1[ib]
-        if abs(s11) < 1e-12:
-            s11 = net.s_blk[ia, ia]
-        if abs(s22) < 1e-12:
-            s22 = net.s_blk[ib, ib]
+        # Terminate both measurement ports in z0 (no reflection, nothing emitted by the end
+        # blocks), so only what lies between them is measured.
+        s_dut = net.s_blk.copy()
+        s_dut[[ia, ib], :] = 0.0
+        excite = np.zeros((s_dut.shape[0], 2), dtype=np.complex128)
+        excite[ia, 0] = excite[ib, 1] = 1.0
+        a = net.gamma @ np.linalg.solve(np.eye(s_dut.shape[0]) - s_dut @ net.gamma, excite)
+        s11, s21, s12, s22 = a[ia, 0], a[ib, 0], a[ia, 1], a[ib, 1]
 
         g1 = min(abs(s11), 0.9999)
         g2 = min(abs(s22), 0.9999)

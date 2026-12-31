@@ -143,6 +143,19 @@ def validate_part_dict(
                 errors.append(f"filter '{ft}' requires numeric fLowHz < fHighHz.")
         elif not isinstance(params.get("cutoffHz"), (int, float)):
             errors.append(f"filter '{ft}' requires numeric cutoffHz.")
+    elif cat == "source":
+        chirp = params.get("chirp")
+        if chirp is not None:
+            if not isinstance(chirp, dict):
+                errors.append("source chirp must be an object with startHz, stopHz and rampS.")
+            else:
+                for key in ("startHz", "stopHz", "rampS"):
+                    val = chirp.get(key)
+                    if isinstance(val, bool) or not isinstance(val, (int, float)) or val <= 0:
+                        errors.append(f"source chirp requires numeric {key} > 0.")
+        for key in ("chirpBandwidthHz", "chirpDurationS", "chirpSlopeHzPerS"):
+            if key in params:
+                warnings.append(f"source {key} is superseded by chirp: {{startHz, stopHz, rampS}}.")
     elif cat == "adc":
         fs = params.get("sampleRateHz")
         if not isinstance(fs, (int, float)) or fs <= 0:

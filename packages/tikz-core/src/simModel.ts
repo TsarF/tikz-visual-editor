@@ -32,15 +32,36 @@ export interface RfWirelessLink {
   name?: string;
   txNodeId: string;
   rxNodeId: string;
-  mode: 'friis' | 'radar_target';
+  /** `isolation` is direct leakage between the two antenna ports. */
+  mode: 'friis' | 'radar_target' | 'isolation';
+  /** Path length: free-space distance for `friis`, leakage path for `isolation`. */
   distanceM?: number;
+  /** Port-to-port isolation as a positive number (antenna gains included). */
+  isolationDb?: number;
   rangeM?: number;
   rcsM2?: number;
   velocityMps?: number;
   extraLossDb?: number;
-  chirpSlopeHzPerS?: number;
 }
 
+/**
+ * FMCW chirp, stored on the source that generates it (`node.sim.params.chirp`, or
+ * `model.params.chirp` in a part). Slope is always derived, never stored.
+ */
+export interface ChirpWaveform {
+  startHz: number;
+  /** Below `startHz` for a down-chirp. */
+  stopHz: number;
+  /** Ramp time: the chirp speed control. */
+  rampS: number;
+  idleS?: number;
+  startDelayS?: number;
+  shape?: 'sawtooth' | 'triangle';
+  /** Take ramp, idle and shape from this source; `startDelayS` is then relative to it. */
+  syncTo?: string;
+}
+
+/** For `lo_chirp` with a chirping source, `start` and `stop` are times in seconds. */
 export interface RfSweepConfig {
   mode: 'single' | 'freq' | 'pin_pout' | 'two_tone_imd' | 'lo_chirp';
   targetNodeId?: string;
@@ -63,6 +84,8 @@ export interface RfDiagramSimConfig {
   spurFloorDbm?: number;
   fMinHz?: number;
   fMaxHz?: number;
+  /** Common time at which every chirp's instantaneous frequency is evaluated. */
+  snapshotS?: number;
   phaseNoiseOffsetsHz?: number[];
   wirelessLinks?: RfWirelessLink[];
   sweep?: RfSweepConfig;
@@ -91,6 +114,8 @@ export interface NodeSimConfig {
   portTerminations?: Record<string, PortTermination>;
   params?: Record<string, unknown>;
   touchstonePath?: string;
+  /** `false` simulates from `params` even if the node or its part has an S-parameter file. */
+  useTouchstone?: boolean;
   phaseNoiseCsvPath?: string;
   customPy?: CustomPyHook;
 }
@@ -136,6 +161,185 @@ export interface ConnectedEndpointInfo {
   edgeIds: string[];
   neighborNodeIds: string[];
 }
+
+function finiteNumber(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+/**
+ * Merges chirp settings key by key, later layers winning (part params, then node params), so a
+ * node can override only `rampS`. `chirp: null` turns a part's chirp off. Mirrors
+ * `merge_chirp_layers` in sim-python, including conversion of the older chirpBandwidthHz /
+ * chirpDurationS / chirpSlopeHzPerS parameters.
+ */
+export function mergeChirpLayers(
+  ...layers: Array<Record<string, unknown> | undefined>
+): Partial<ChirpWaveform> | null {
+  let merged: Partial<ChirpWaveform> | null = null;
+  let freqHz: number | undefined;
+  for (const layer of layers) {
+    if (!layer) continue;
+    freqHz = finiteNumber(layer.freqHz) || freqHz;
+    if (layer.chirp !== undefined) {
+      if (layer.chirp && typeof layer.chirp === 'object') {
+        const set = Object.fromEntries(
+          Object.entries(layer.chirp).filter(([, v]) => v !== null && v !== undefined)
+        );
+        merged = { ...(merged ?? {}), ...set };
+      } else {
+        merged = null;
+      }
+      continue;
+    }
+    const bw = finiteNumber(layer.chirpBandwidthHz);
+    const dur = finiteNumber(layer.chirpDurationS);
+    const slope = finiteNumber(layer.chirpSlopeHzPerS);
+    if (!bw && !dur && !slope) continue;
+    const next: Partial<ChirpWaveform> = { ...(merged ?? {}) };
+    if (bw && freqHz) {
+      next.startHz = freqHz - bw / 2;
+      next.stopHz = freqHz + bw / 2;
+    }
+    if (dur) {
+      next.rampS = dur;
+    } else if (slope) {
+      if (next.startHz === undefined || next.stopHz === undefined) {
+        if (freqHz) {
+          next.startHz = freqHz - slope * 0.5e-3;
+          next.stopHz = freqHz + slope * 0.5e-3;
+        }
+      }
+      if (next.startHz !== undefined && next.stopHz !== undefined) {
+        next.rampS = Math.abs(next.stopHz - next.startHz) / Math.abs(slope);
+      }
+    }
+    merged = next;
+  }
+  return merged;
+}
+
+/** Signed slope in Hz/s (negative for a down-chirp), or undefined while incomplete. */
+export function chirpSlopeHzPerS(chirp: Partial<ChirpWaveform>): number | undefined {
+  const { startHz, stopHz, rampS } = chirp;
+  if (startHz === undefined || stopHz === undefined || !rampS || rampS <= 0) return undefined;
+  return (stopHz - startHz) / rampS;
+}
+
+/** Ramp time that gives the requested slope with the bandwidth held fixed. */
+export function rampForSlope(
+  chirp: Partial<ChirpWaveform>,
+  slopeHzPerS: number
+): number | undefined {
+  const { startHz, stopHz } = chirp;
+  if (startHz === undefined || stopHz === undefined || startHz === stopHz || !slopeHzPerS) {
+    return undefined;
+  }
+  // Trim float noise: this value is written into the .tikz file.
+  return Number((Math.abs(stopHz - startHz) / Math.abs(slopeHzPerS)).toPrecision(12));
+}
+
+/** Unused id such as `link3`, numbered from the count of links onwards. */
+export function nextWirelessLinkId(links: RfWirelessLink[], prefix = 'link'): string {
+  const used = new Set(links.map((l) => l.id));
+  let n = links.length + 1;
+  while (used.has(`${prefix}${n}`)) n++;
+  return `${prefix}${n}`;
+}
+
+export type FilterType = 'lowpass' | 'highpass' | 'bandpass' | 'bandstop';
+export type FilterTopology = 'butterworth' | 'chebyshev1' | 'chebyshev2' | 'elliptic' | 'bessel';
+
+export interface FilterModel {
+  filterType: FilterType;
+  topology: FilterTopology;
+  order: number;
+  /** Low-pass and high-pass only. */
+  cutoffHz: number;
+  /** Band-pass and band-stop only. */
+  fLowHz: number;
+  fHighHz: number;
+  rippleDb: number;
+  stopbandDb: number;
+  insertionLossDb: number;
+  returnLossDb: number;
+}
+
+const FILTER_TYPE_ALIASES: Record<string, FilterType> = {
+  lpf: 'lowpass',
+  hpf: 'highpass',
+  bpf: 'bandpass',
+  bsf: 'bandstop',
+};
+const TOPOLOGY_ALIASES: Record<string, FilterTopology> = {
+  cheby1: 'chebyshev1',
+  chebyshev: 'chebyshev1',
+  cheby2: 'chebyshev2',
+  ellip: 'elliptic',
+  cauer: 'elliptic',
+};
+
+/** Filter settings as the solver sees them: solver defaults, then part, then node overrides. */
+export function getEffectiveFilter(
+  kind: NodeKind,
+  partParams?: Record<string, unknown>,
+  nodeParams?: Record<string, unknown>
+): FilterModel {
+  const merged: Record<string, unknown> = {
+    filterType: kind === 'hpf' ? 'highpass' : kind === 'bpf' ? 'bandpass' : 'lowpass',
+    topology: 'butterworth',
+    order: 5,
+    cutoffHz: 2e9,
+    fLowHz: kind === 'bpf' ? 5.5e9 : 5.6e9,
+    fHighHz: kind === 'bpf' ? 6.0e9 : 6.1e9,
+    rippleDb: 0.5,
+    stopbandDb: 45,
+    insertionLossDb: 0.6,
+    returnLossDb: 16,
+  };
+  for (const layer of [partParams, nodeParams]) {
+    for (const [k, v] of Object.entries(layer ?? {})) {
+      if (v !== undefined && v !== null && k in merged) merged[k] = v;
+    }
+  }
+  const type = String(merged.filterType).toLowerCase();
+  const topology = String(merged.topology).toLowerCase();
+  return {
+    ...(merged as unknown as FilterModel),
+    filterType: FILTER_TYPE_ALIASES[type] ?? (type as FilterType),
+    topology: TOPOLOGY_ALIASES[topology] ?? (topology as FilterTopology),
+    order: Math.max(1, Math.min(12, Math.trunc(Number(merged.order)) || 5)),
+  };
+}
+
+/** Name for a filter order. Only all-pole shapes keep falling at 20 dB/decade per order. */
+export function filterRolloffLabel(topology: FilterTopology, order: number): string {
+  if (topology === 'chebyshev2' || topology === 'elliptic') return `Order ${order}`;
+  return `${20 * order} dB/decade (order ${order})`;
+}
+
+/** Actual -3 dB frequency of a low-pass or high-pass, where it has a closed form. */
+export function threeDbFreqHz(f: FilterModel): number | undefined {
+  if (f.filterType !== 'lowpass' && f.filterType !== 'highpass') return undefined;
+  if (f.topology === 'elliptic') return undefined;
+  if (f.topology !== 'chebyshev1') return f.cutoffHz;
+  const eps = Math.sqrt(10 ** (f.rippleDb / 10) - 1);
+  if (eps >= 1) return undefined;
+  const k = Math.cosh(Math.acosh(1 / eps) / f.order);
+  return f.filterType === 'lowpass' ? f.cutoffHz * k : f.cutoffHz / k;
+}
+
+/** Rejection relative to the passband one octave beyond the cutoff (Butterworth, Chebyshev I). */
+export function octaveAttenuationDb(f: FilterModel): number | undefined {
+  if (f.topology === 'butterworth') return 10 * Math.log10(1 + 4 ** f.order);
+  if (f.topology === 'chebyshev1') {
+    const eps2 = 10 ** (f.rippleDb / 10) - 1;
+    return 10 * Math.log10(1 + eps2 * Math.cosh(f.order * Math.acosh(2)) ** 2);
+  }
+  return undefined;
+}
+
+/** ADC capture length limits in samples (`params.fftSize`); mirrors mixed_signal.py. */
+export const ADC_CAPTURE = { defaultSamples: 4096, min: 16, max: 1 << 20 } as const;
 
 export const RF_MODEL_LABELS: Record<RfBlockModelKind, string> = {
   source: 'LO / Signal Source',
@@ -345,6 +549,33 @@ export function getNodeConnectedEndpoints(
   );
 }
 
+/** Checks the chirp fields stored on the node itself; part values are merged in by the solver. */
+function validateNodeChirp(
+  node: DiagramNode,
+  nodesById: Map<string, DiagramNode>
+): SimDiagnostic[] {
+  const chirp = node.sim?.params?.chirp as Record<string, unknown> | null | undefined;
+  if (!chirp || typeof chirp !== 'object') return [];
+  const out: SimDiagnostic[] = [];
+  const fail = (message: string) =>
+    out.push({ severity: 'error', code: 'INVALID_CHIRP', nodeId: node.id, message });
+  for (const key of ['startHz', 'stopHz', 'rampS'] as const) {
+    const v = chirp[key];
+    if (v !== undefined && v !== null && !((finiteNumber(v) ?? 0) > 0)) {
+      fail(`Source "${node.id}" chirp ${key} must be greater than 0.`);
+    }
+  }
+  const idle = chirp.idleS;
+  if (idle !== undefined && idle !== null && !((finiteNumber(idle) ?? -1) >= 0)) {
+    fail(`Source "${node.id}" chirp idleS must be 0 or more.`);
+  }
+  const sync = chirp.syncTo;
+  if (sync && (sync === node.id || !nodesById.has(String(sync)))) {
+    fail(`Source "${node.id}" chirp syncTo "${String(sync)}" must name another source.`);
+  }
+  return out;
+}
+
 /**
  * Strictly validates simulation metadata on a DiagramDocument.
  * Multi-port RF blocks MUST have explicit manual `portRoles` assignments.
@@ -385,7 +616,10 @@ export function validateDiagramSim(diagram: DiagramDocument): SimValidationResul
 
     const model = getEffectiveRfModel(node);
     if (!model) continue;
-    if (model === 'source') sourceCount++;
+    if (model === 'source') {
+      sourceCount++;
+      diagnostics.push(...validateNodeChirp(node, nodesById));
+    }
 
     const spec = getRfPortSpec(model);
     const connected = getNodeConnectedEndpoints(diagram, node.id);
@@ -489,7 +723,31 @@ export function validateDiagramSim(diagram: DiagramDocument): SimValidationResul
 
   // Validate wireless / radar links
   const links = diagram.diagramSim?.rf?.wirelessLinks ?? [];
+  const seenLinkIds = new Set<string>();
   for (const link of links) {
+    if (seenLinkIds.has(link.id)) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'DUPLICATE_LINK_ID',
+        message: `More than one wireless link is called "${link.id}"; their tones cannot be told apart by name.`,
+      });
+    }
+    seenLinkIds.add(link.id);
+    if ((link as { chirpSlopeHzPerS?: unknown }).chirpSlopeHzPerS != null) {
+      diagnostics.push({
+        severity: 'warning',
+        code: 'LINK_SLOPE_IGNORED',
+        message: `Wireless link "${link.id}": chirpSlopeHzPerS is ignored; the slope now comes from the chirping source.`,
+        suggestion: 'Set the chirp on the source node and remove this field.',
+      });
+    }
+    if (link.mode === 'radar_target' && link.rcsM2 != null && !(link.rcsM2 > 0)) {
+      diagnostics.push({
+        severity: 'error',
+        code: 'INVALID_WIRELESS_LINK',
+        message: `Radar link "${link.id}" requires rcsM2 > 0.`,
+      });
+    }
     const tx = nodesById.get(link.txNodeId);
     const rx = nodesById.get(link.rxNodeId);
     if (!tx) {
@@ -505,6 +763,22 @@ export function validateDiagramSim(diagram: DiagramDocument): SimValidationResul
         code: 'INVALID_WIRELESS_LINK',
         message: `Wireless link "${link.id}" references missing RX node "${link.rxNodeId}".`,
       });
+    }
+    if (link.mode === 'isolation') {
+      if (!((finiteNumber(link.isolationDb) ?? -1) >= 0)) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'INVALID_WIRELESS_LINK',
+          message: `Antenna isolation "${link.id}" requires isolationDb of 0 or more.`,
+        });
+      }
+      if (link.txNodeId === link.rxNodeId) {
+        diagnostics.push({
+          severity: 'error',
+          code: 'INVALID_WIRELESS_LINK',
+          message: `Antenna isolation "${link.id}" needs two different antennas.`,
+        });
+      }
     }
     if (link.mode === 'friis' && (!link.distanceM || link.distanceM <= 0)) {
       diagnostics.push({

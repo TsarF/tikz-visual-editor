@@ -51,45 +51,23 @@ def eval_touchstone_s_matrix(
     return s_mat, out_of_band
 
 
-def _design_analog_filter_ba(params: dict[str, Any]) -> tuple[np.ndarray, np.ndarray]:
-    filter_type = str(params.get("filterType", "lowpass")).lower()
-    topology = str(params.get("topology", "butterworth")).lower()
-    order = max(1, min(int(params.get("order", 5)), 12))
-    ripple_db = max(0.01, float(params.get("rippleDb", 0.5)))
-    stopband_db = max(10.0, float(params.get("stopbandDb", 45.0)))
-
-    btype_map = {
-        "lowpass": "low",
-        "lpf": "low",
-        "highpass": "high",
-        "hpf": "high",
-        "bandpass": "band",
-        "bpf": "band",
-        "bandstop": "bandstop",
-        "bsf": "bandstop",
-    }
-    btype = btype_map.get(filter_type, "low")
-
-    if btype in ("band", "bandstop"):
-        f_low = max(1.0, float(params.get("fLowHz", 5.6e9)))
-        f_high = max(f_low * 1.001, float(params.get("fHighHz", 6.1e9)))
-        wn: Any = [2.0 * math.pi * f_low, 2.0 * math.pi * f_high]
-    else:
-        fc = max(1.0, float(params.get("cutoffHz", 1.0e9)))
-        wn = 2.0 * math.pi * fc
-
-    if topology in ("cheby1", "chebyshev1", "chebyshev"):
-        return signal.cheby1(order, ripple_db, wn, btype=btype, analog=True, output="ba")
-    if topology in ("cheby2", "chebyshev2"):
-        return signal.cheby2(order, stopband_db, wn, btype=btype, analog=True, output="ba")
-    if topology in ("ellip", "elliptic", "cauer"):
-        return signal.ellip(order, ripple_db, stopband_db, wn, btype=btype, analog=True, output="ba")
-    if topology == "bessel":
-        return signal.bessel(order, wn, btype=btype, analog=True, output="ba", norm="phase")
-    return signal.butter(order, wn, btype=btype, analog=True, output="ba")
+def _cheby2_wn(wn: Any, btype: str, order: int, stopband_db: float) -> Any:
+    """scipy's Chebyshev II wn is the stopband edge; move it so cutoffHz is the -3 dB point."""
+    k = math.cosh(math.acosh(math.sqrt(10.0 ** (stopband_db / 10.0) - 1.0)) / order)
+    if btype == "low":
+        return wn * k
+    if btype == "high":
+        return wn / k
+    bw = (wn[1] - wn[0]) * (k if btype == "band" else 1.0 / k)
+    root = math.sqrt(bw * bw / 4.0 + wn[0] * wn[1])
+    return [root - bw / 2.0, root + bw / 2.0]
 
 
 def _design_analog_filter_zpk(params: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, float]:
+    """
+    cutoffHz (or fLowHz / fHighHz) is the passband edge: the -3 dB point for Butterworth, Bessel
+    and Chebyshev II, and the edge of the rippleDb band for Chebyshev I and elliptic.
+    """
     filter_type = str(params.get("filterType", "lowpass")).lower()
     topology = str(params.get("topology", "butterworth")).lower()
     order = max(1, min(int(params.get("order", 5)), 12))
@@ -119,11 +97,12 @@ def _design_analog_filter_zpk(params: dict[str, Any]) -> tuple[np.ndarray, np.nd
     if topology in ("cheby1", "chebyshev1", "chebyshev"):
         return signal.cheby1(order, ripple_db, wn, btype=btype, analog=True, output="zpk")
     if topology in ("cheby2", "chebyshev2"):
+        wn = _cheby2_wn(wn, btype, order, stopband_db)
         return signal.cheby2(order, stopband_db, wn, btype=btype, analog=True, output="zpk")
     if topology in ("ellip", "elliptic", "cauer"):
         return signal.ellip(order, ripple_db, stopband_db, wn, btype=btype, analog=True, output="zpk")
     if topology == "bessel":
-        return signal.bessel(order, wn, btype=btype, analog=True, output="zpk", norm="phase")
+        return signal.bessel(order, wn, btype=btype, analog=True, output="zpk", norm="mag")
     return signal.butter(order, wn, btype=btype, analog=True, output="zpk")
 
 
@@ -186,14 +165,3 @@ def eval_filter_s_matrix(params: dict[str, Any], freq_hz: float, default_kind: s
     s22 = s11
 
     return np.array([[s11, s21], [s21, s22]], dtype=np.complex128)
-
-
-def eval_filter_group_delay_s(params: dict[str, Any], freq_hz: float, default_kind: str = "lpf") -> float:
-    """Estimate filter group delay (s) via finite difference of S21 phase."""
-    f = max(float(freq_hz), 1e3)
-    df = max(f * 1e-4, 1.0)
-    s_lo = eval_filter_s_matrix(params, max(1.0, f - df), default_kind)[1, 0]
-    s_hi = eval_filter_s_matrix(params, f + df, default_kind)[1, 0]
-    dphi = np.angle(s_hi / s_lo) if abs(s_lo) > 1e-12 and abs(s_hi) > 1e-12 else 0.0
-    tau = -dphi / (2.0 * math.pi * (2.0 * df))
-    return float(max(0.0, min(tau, 1e-4)))

@@ -9,7 +9,7 @@ from typing import Any
 
 import numpy as np
 
-from .models import SourcePathTerm, Tone, db_to_lin_pow, lin_pow_to_db, watts_to_dbm
+from .models import SourcePathTerm, Tone, db_to_lin_pow, lin_pow_to_db, merge_lineage, watts_to_dbm
 
 
 def load_phase_noise_csv(path: Path) -> list[tuple[float, float]]:
@@ -117,13 +117,23 @@ def integrate_phase_jitter(
     dbc_hz_vals: list[float],
     carrier_freq_hz: float,
 ) -> dict[str, float]:
-    """Trapezoidal integration of L(f) over offset frequency range -> RMS phase & timing jitter."""
+    """
+    Integrate L(f) over the offset range -> RMS phase & timing jitter. Between points L(f) is a
+    straight line in dB versus log(f), i.e. a power law, which is integrated in closed form.
+    """
     if len(offsets_hz) < 2 or len(offsets_hz) != len(dbc_hz_vals):
         return {"rmsRad": 0.0, "rmsDeg": 0.0, "rmsSeconds": 0.0}
     f_arr = np.array(offsets_hz, dtype=float)
     l_arr = 10.0 ** (np.array(dbc_hz_vals, dtype=float) / 10.0)
     # Integrated phase variance = 2 * integral L(f) df
-    area = 2.0 * float(np.trapezoid(l_arr, f_arr)) if hasattr(np, "trapezoid") else 2.0 * float(np.trapz(l_arr, f_arr))
+    area = 0.0
+    for f1, f2, l1, l2 in zip(f_arr[:-1], f_arr[1:], l_arr[:-1], l_arr[1:]):
+        if f1 <= 0.0 or f2 <= f1 or l1 <= 0.0 or l2 <= 0.0:
+            continue
+        ratio = math.log(f2 / f1)
+        slope = math.log(l2 / l1) / ratio + 1.0  # exponent of f after integration
+        area += l1 * f1 * (ratio if abs(slope) < 1e-9 else math.expm1(slope * ratio) / slope)
+    area *= 2.0
     rms_rad = math.sqrt(max(area, 0.0))
     rms_deg = math.degrees(rms_rad)
     rms_s = rms_rad / (2.0 * math.pi * max(carrier_freq_hz, 1.0))
@@ -151,3 +161,34 @@ def compute_reciprocal_mixing_noise_dbm_hz(
         n_dbm_hz = b.power_dbm - conversion_loss_db + l_dbc
         total_w_hz += 10.0 ** ((n_dbm_hz - 30.0) / 10.0)
     return watts_to_dbm(total_w_hz) if total_w_hz > 0 else -300.0
+
+
+def reciprocal_mixing_density_w_hz(
+    rf_tones: list[Tone],
+    lo_tone: Tone,
+    conversion_loss_db: float,
+    source_pn_evals: dict[str, Any],
+    if_freq_hz: float,
+) -> float:
+    """
+    LO phase noise carried onto every RF tone, as noise density (W/Hz) at one IF frequency.
+
+    Each RF tone converts to |f_RF +/- f_LO| with a skirt around it. No tone has to be singled out
+    as "wanted": a strong blocker raises the floor at the wanted IF whatever the levels are. RF
+    tones that share an oscillator with the LO keep their range-correlation cancellation.
+    """
+    lo_sources = {term.source_id for term in lo_tone.lineage}
+    gain = db_to_lin_pow(-conversion_loss_db)
+    total = 0.0
+    for t in rf_tones:
+        for sign in (-1.0, 1.0):
+            offset = abs(if_freq_hz - abs(t.freq_hz + sign * lo_tone.freq_hz))
+            if offset < 10.0 or offset > 0.5 * lo_tone.freq_hz:
+                continue  # the product itself, or far outside the skirt
+            product = merge_lineage(t.lineage, 1.0, lo_tone.lineage, sign)
+            for sid in lo_sources:
+                pn_fn = source_pn_evals.get(sid)
+                if pn_fn is None:
+                    continue
+                total += t.power_w * gain * db_to_lin_pow(pn_fn(offset)) * coherent_transfer_factor(product, sid, offset)
+    return total
